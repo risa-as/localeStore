@@ -131,25 +131,37 @@ const emptyFxForm = (): FxForm => ({
   note: "",
 });
 
+/** يقبل الكسور بالأرقام العربية أو الإنجليزية: 2.5 أو ٢٫٥. الفاصلة «,» و«٬» فواصل آلاف (1,520). */
+function fxNum(value: string): number {
+  const v = value
+    .trim()
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+    .replace(/[,٬]/g, "")
+    .replace(/٫/g, ".")
+    .replace(/\s+/g, "");
+  return v === "" || !/^\d*\.?\d+$|^\d+\.$/.test(v) ? NaN : Number(v);
+}
+
 function fxFormBreakdown(f: FxForm): FxBreakdown {
   return {
-    marketRate: Number(f.market),
-    topupFeeIqd: Number(f.topupFee || 0),
-    topupPerUsd: Number(f.topupPer),
-    cardFeePct: Number(f.cardPct || 0),
+    marketRate: fxNum(f.market),
+    topupFeeIqd: f.topupFee.trim() ? fxNum(f.topupFee) : 0,
+    topupPerUsd: fxNum(f.topupPer),
+    cardFeePct: f.cardPct.trim() ? fxNum(f.cardPct) : 0,
   };
 }
 
 /** السعر الفعلي كما سيحسبه الخادم، أو null إن كان النموذج ناقصاً. */
 function fxFormRate(f: FxForm): number | null {
-  if (f.mode === "direct") return Number(f.rate) > 0 ? Number(f.rate) : null;
+  if (f.mode === "direct") return fxNum(f.rate) > 0 ? fxNum(f.rate) : null;
   const b = fxFormBreakdown(f);
   return validFxBreakdown(b) ? null : effectiveFxRate(b);
 }
 
 function fxFormPayload(f: FxForm) {
   return {
-    ...(f.mode === "breakdown" ? { breakdown: fxFormBreakdown(f), rate: fxFormRate(f) ?? 0 } : { rate: Number(f.rate), breakdown: null }),
+    ...(f.mode === "breakdown" ? { breakdown: fxFormBreakdown(f), rate: fxFormRate(f) ?? 0 } : { rate: fxNum(f.rate), breakdown: null }),
     fromDate: f.fromDate,
     toDate: f.toDate || null,
     note: f.note || null,
@@ -189,19 +201,20 @@ function FxRateFields({ value: f, onChange }: { value: FxForm; onChange: (f: FxF
           <div className="grid grid-cols-2 gap-3">
             <div className="col-span-2">
               <label className="text-xs text-muted-foreground">سعر السوق (د.ع / $1)</label>
-              <Input type="number" min={1} value={f.market} onChange={set("market")} placeholder="مثلاً 1520" className="mt-1" dir="ltr" />
+              <Input inputMode="decimal" value={f.market} onChange={set("market")} placeholder="مثلاً 1520" className="mt-1" dir="ltr" />
             </div>
             <div>
               <label className="text-xs text-muted-foreground">عمولة المنفذ (د.ع)</label>
-              <Input type="number" min={0} value={f.topupFee} onChange={set("topupFee")} className="mt-1" dir="ltr" />
+              <Input inputMode="decimal" value={f.topupFee} onChange={set("topupFee")} className="mt-1" dir="ltr" />
             </div>
             <div>
               <label className="text-xs text-muted-foreground">على كل ($)</label>
-              <Input type="number" min={1} value={f.topupPer} onChange={set("topupPer")} className="mt-1" dir="ltr" />
+              <Input inputMode="decimal" value={f.topupPer} onChange={set("topupPer")} className="mt-1" dir="ltr" />
             </div>
             <div className="col-span-2">
               <label className="text-xs text-muted-foreground">عمولة شركة البطاقة (%)</label>
-              <Input type="number" min={0} step="0.01" value={f.cardPct} onChange={set("cardPct")} className="mt-1" dir="ltr" />
+              <Input inputMode="decimal" value={f.cardPct} onChange={set("cardPct")} placeholder="مثلاً 2.5" className="mt-1" dir="ltr" />
+              <p className="mt-1 text-[11px] text-muted-foreground">تقبل الكسور، مثل 2.5 أو 2.75</p>
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2">
@@ -218,7 +231,7 @@ function FxRateFields({ value: f, onChange }: { value: FxForm; onChange: (f: FxF
       ) : (
         <div>
           <label className="text-xs text-muted-foreground">السعر النهائي (د.ع / $1)</label>
-          <Input type="number" min={1} value={f.rate} onChange={set("rate")} placeholder="مثلاً 1576" className="mt-1" dir="ltr" />
+          <Input inputMode="decimal" value={f.rate} onChange={set("rate")} placeholder="مثلاً 1576" className="mt-1" dir="ltr" />
         </div>
       )}
 
