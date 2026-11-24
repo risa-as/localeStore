@@ -21,8 +21,8 @@ import { fmtKExact } from "./format";
 type Key = keyof ImportSettingsDTO;
 
 const FIELDS: { key: Key; label: string; hint?: string; group: string }[] = [
-  { key: "alibabaFeePct", label: "عمولة علي بابا (٪)", hint: "على البضاعة + الشحن", group: "العمولات" },
-  { key: "cardFeePct", label: "عمولة البطاقة (٪)", hint: "تشمل فرق صرف البنك", group: "العمولات" },
+  { key: "alibabaFeePct", label: "عمولة علي بابا (٪)", hint: "على البضاعة (الشحن الدولي نقداً بلا عمولة)", group: "العمولات" },
+  { key: "cardFeePct", label: "عمولة البطاقة والمنفذ (٪)", hint: "تُستخدم فقط إن كان سعر الصرف في المصاريف رقماً مباشراً بلا تفصيل", group: "العمولات" },
   { key: "opsCostPerUnitKiqd", label: "تكاليف التشغيل للقطعة (بالألف)", hint: "تغليف وما شابه — 0.05 = 50 د.ع", group: "التكاليف والبيع" },
   { key: "defaultDeliveryRatePct", label: "نسبة نجاح التوصيل الافتراضية (٪)", group: "التكاليف والبيع" },
   { key: "defaultCpaUsd", label: "تكلفة الإعلان لكل طلب الافتراضية ($)", group: "التكاليف والبيع" },

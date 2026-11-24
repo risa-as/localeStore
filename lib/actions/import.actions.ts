@@ -29,6 +29,7 @@ import { getAvailableStocks } from "../inventory";
 import { getOrderProfitStats } from "./order.actions";
 import { getExpenseStatsForPeriod } from "./expense.actions";
 import { getCurrentFx, getLastSync } from "./adspend.actions";
+import { parseFxNote } from "../fx-rate";
 
 const RETURN_STATUSES = ["returned", "returnReceived"];
 /** طلبات خرجت بضاعتها ولم تُحسم بعد — تدخل في سرعة البيع لا في النسب. */
@@ -721,10 +722,33 @@ export async function getReorderAlerts(): Promise<ReorderAlertsReport> {
 }
 
 /** سعر الصرف الساري — يُعبّأ افتراضياً في كل منتج جديد. */
-export async function getImportFxDefault(): Promise<number | null> {
+export type ImportFxDefault = {
+  /** سعر السوق للدولار النقدي (الشحن الدولي). */
+  fxRate: number;
+  /** عمولة البطاقة والمنفذ ٪ على كل دولار يُدفع بالبطاقة. */
+  cardFeePct: number;
+  /** سعر دولار البطاقة = «سعر الصرف» الساري في صفحة المصاريف. */
+  cardRate: number;
+  /** true: من تفصيل السعر (سوق + منفذ + بطاقة). false: السعر المباشر يُعتبر شاملاً للعمولة. */
+  fromBreakdown: boolean;
+};
+
+/**
+ * القيم الافتراضية من سعر الصرف الساري، بحيث يكلّف دولار البطاقة في الحاسبة
+ * نفس ما تعتمده صفحة الأرباح بالضبط (fxRate × (1 + cardFeePct) = cardRate).
+ */
+export async function getImportFxDefault(): Promise<ImportFxDefault | null> {
   await requireAdministrator();
-  const fx = await getCurrentFx().catch(() => ({ rate: null }));
-  return fx.rate;
+  const [settings, fx] = await Promise.all([loadSettings(), getCurrentFx().catch(() => null)]);
+  if (!fx?.rate) return null;
+  const cardRate = fx.rate;
+  const { breakdown } = parseFxNote(fx.note);
+  // النسبة تُخزَّن بثلاث خانات؛ يُشتق سعر السوق منها كي يبقى سعر البطاقة مطابقاً.
+  const cardFeePct = breakdown
+    ? Math.round((cardRate / breakdown.marketRate - 1) * 100 * 1000) / 1000
+    : Number(settings.cardFeePct);
+  const fxRate = Math.round((cardRate / (1 + cardFeePct / 100)) * 10000) / 10000;
+  return { fxRate, cardFeePct, cardRate, fromBreakdown: !!breakdown };
 }
 
 export async function getProductsForImport(): Promise<{ id: string; name: string; price: number; stock: number }[]> {

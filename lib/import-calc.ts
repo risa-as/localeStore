@@ -5,8 +5,12 @@
  * الوحدات:
  *  - حقول *Usd بالدولار.
  *  - حقول *Kiqd بوحدة «الألف د.ع» مثل بقية النظام (7.5 = 7,500 د.ع).
- *  - سعر الصرف fxRate بالدينار الكامل لكل 1$ (مثل جدول FxRate)،
+ *  - سعر الصرف fxRate = سعر السوق بالدينار الكامل لكل 1$ (الدولار النقدي)،
  *    فالتحويل: دولار × fxRate ÷ 1000 = ألف د.ع.
+ *  - الدولار المدفوع بالبطاقة (البضاعة وعمولة علي بابا والإعلانات) يكلّف
+ *    fxRate × (1 + cardFeePct)، وcardFeePct تشمل عمولة المنفذ وشركة البطاقة
+ *    معاً، فيساوي «سعر الصرف» في صفحة المصاريف الذي تعتمده صفحة الأرباح.
+ *  - الشحن الدولي (الصين ← العراق) يُدفع نقداً: بسعر السوق وبلا عمولات.
  *
  * الحساب بدقة كاملة دائماً؛ التقريب لأقرب 250 د.ع للعرض فقط (roundForDisplay).
  */
@@ -14,11 +18,11 @@
 export type ImportInputs = {
   quantity: number;
   unitPriceUsd: number;
-  /** الشحن من الصين إلى العراق للشحنة كاملة. */
+  /** الشحن من الصين إلى العراق للشحنة كاملة — يُدفع نقداً بلا عمولات. */
   intlShippingUsd: number;
-  /** تُطبَّق على (البضاعة + الشحن الدولي). */
+  /** تُطبَّق على البضاعة (سعرها يشمل الشحن داخل الصين). */
   alibabaFeePct: number;
-  /** تُطبَّق على كل ما يُدفع بالبطاقة: البضاعة + الشحن + عمولة علي بابا. */
+  /** عمولة البطاقة والمنفذ على كل دولار يُدفع بالبطاقة: البضاعة + عمولة علي بابا، والإعلانات. */
   cardFeePct: number;
   cardFixedUsd: number;
   fxRate: number;
@@ -103,13 +107,19 @@ export function roundForDisplay(kiqd: number) {
   return Object.is(r, -0) ? 0 : r;
 }
 
+/** سعر الدولار المدفوع بالبطاقة: سعر السوق + عمولة البطاقة والمنفذ. */
+export function cardFxRate(fxRate: number, cardFeePct: number) {
+  return n(fxRate) * (1 + n(cardFeePct) / 100);
+}
+
 /** نسبة التوصيل بين 1٪ و100٪ — الصفر يجعل تكلفة الإعلان لا نهائية. */
 const clampRate = (pct: number) => Math.min(100, Math.max(1, n(pct)));
 
-function adPerUnit(cpaUsd: number, deliveryRatePct: number, unitsPerOrder: number, fxRate: number) {
+/** الإعلانات تُدفع بالبطاقة، فتُحوَّل بسعر دولار البطاقة. */
+function adPerUnit(cpaUsd: number, deliveryRatePct: number, unitsPerOrder: number, cardRate: number) {
   const rate = clampRate(deliveryRatePct) / 100;
   const upo = n(unitsPerOrder) > 0 ? n(unitsPerOrder) : 1;
-  return usdToKiqd(cpaUsd, fxRate) / rate / upo;
+  return usdToKiqd(cpaUsd, cardRate) / rate / upo;
 }
 
 export function computeImport(raw: ImportInputs): ImportResult {
@@ -131,11 +141,14 @@ export function computeImport(raw: ImportInputs): ImportResult {
     deliveryRatePct: clampRate(raw.deliveryRatePct),
   };
 
+  const cardRate = cardFxRate(i.fxRate, i.cardFeePct);
   const goodsUsd = i.unitPriceUsd * i.quantity;
-  const alibabaFeeUsd = ((goodsUsd + i.intlShippingUsd) * i.alibabaFeePct) / 100;
-  const cardBase = goodsUsd + i.intlShippingUsd + alibabaFeeUsd;
+  // علي بابا: على البضاعة. البطاقة: على البضاعة + عمولة علي بابا (مرة واحدة).
+  const alibabaFeeUsd = (goodsUsd * i.alibabaFeePct) / 100;
+  const cardBase = goodsUsd + alibabaFeeUsd;
   const cardFeeUsd = (cardBase * i.cardFeePct) / 100 + (cardBase > 0 ? i.cardFixedUsd : 0);
-  const shipmentUsd = cardBase + cardFeeUsd;
+  // الشحن الدولي نقداً: يُضاف بلا عمولة علي بابا ولا عمولة بطاقة.
+  const shipmentUsd = cardBase + cardFeeUsd + i.intlShippingUsd;
   const shipmentKiqd = usdToKiqd(shipmentUsd, i.fxRate) + i.customsKiqd + i.oneOffKiqd;
 
   const landedPerUnitKiqd = i.quantity > 0 ? shipmentKiqd / i.quantity + i.opsCostPerUnitKiqd : 0;
@@ -147,7 +160,7 @@ export function computeImport(raw: ImportInputs): ImportResult {
 
   const scenario = (cpaUsd: number, deliveryRatePct: number): ScenarioResult => {
     const rate = clampRate(deliveryRatePct);
-    const ad = adPerUnit(cpaUsd, rate, i.unitsPerOrder, i.fxRate);
+    const ad = adPerUnit(cpaUsd, rate, i.unitsPerOrder, cardRate);
     const profit = contribution - ad;
     return {
       cpaUsd,
@@ -172,7 +185,7 @@ export function computeImport(raw: ImportInputs): ImportResult {
   // أعلى تكلفة إعلان لكل طلب: contribution = cpa×k ÷ rate ÷ upo.
   const breakEvenCpaUsd = Math.max(
     0,
-    kiqdToUsd(contribution * i.unitsPerOrder * (i.deliveryRatePct / 100), i.fxRate),
+    kiqdToUsd(contribution * i.unitsPerOrder * (i.deliveryRatePct / 100), cardRate),
   );
 
   return {
@@ -249,18 +262,19 @@ export function deriveFromHistory(h: ProductHistory): HistoryDerived {
 }
 
 /**
- * القيم التي تُعبّأ في الحاسبة من التاريخ الفعلي.
+ * القيم التي تُعبّأ في الحاسبة من التاريخ الفعلي. cardRate = سعر دولار البطاقة
+ * (cardFxRate)، نفس ما تحوّل به الحاسبة الإعلان، فيعود الرقم كما هو.
  * سعر البيع صافٍ أصلاً من التوصيل (صفحة الأرباح تخصمه)، لذا صافي التوصيل = 0
  * حتى لا يُخصم مرتين. وتكلفة الإعلان لكل طلب محسوم (مسلَّم + راجع)، فالحاسبة
  * حين تقسمها على نسبة التوصيل تعود بالضبط إلى «الإعلان ÷ القطع المسلَّمة».
  */
-export function historyToInputs(d: HistoryDerived, fxRate: number) {
+export function historyToInputs(d: HistoryDerived, cardRate: number) {
   return {
     sellingPriceKiqd: d.sellingPriceKiqd,
     netDeliveryPerOrderKiqd: 0,
     unitsPerOrder: d.unitsPerOrder,
     deliveryRatePct: d.deliveryRatePct,
-    cpaUsd: kiqdToUsd(d.cpaKiqd, fxRate),
+    cpaUsd: kiqdToUsd(d.cpaKiqd, cardRate),
   };
 }
 

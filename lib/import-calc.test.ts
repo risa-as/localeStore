@@ -1,4 +1,5 @@
 import {
+  cardFxRate,
   computeImport,
   deriveFromHistory,
   historyToInputs,
@@ -51,11 +52,27 @@ describe("computeImport", () => {
     close(r.landedPerUnitKiqd, 6);
   });
 
-  it("applies Alibaba fee on goods + shipping and the card fee on everything paid by card", () => {
+  it("charges Alibaba on the goods, the card fee once on goods + Alibaba fee, and nothing on cash shipping", () => {
     const r = computeImport({ ...base, alibabaFeePct: 3, cardFeePct: 2, cardFixedUsd: 1 });
-    close(r.alibabaFeeUsd, 12); // 3% of 400
-    close(r.cardFeeUsd, (412 * 2) / 100 + 1);
-    close(r.shipmentUsd, 412 + 8.24 + 1);
+    close(r.alibabaFeeUsd, 9); // 3% of 300 goods — shipping excluded
+    close(r.cardFeeUsd, (309 * 2) / 100 + 1);
+    close(r.shipmentUsd, 309 + 6.18 + 1 + 100);
+  });
+
+  it("prices every card dollar (goods and ads) at the expenses page rate, and cash shipping at market", () => {
+    const fees = { ...base, fxRate: 1520, cardFeePct: 3, alibabaFeePct: 0, intlShippingUsd: 0 };
+    const cardRate = cardFxRate(1520, 3);
+    close(cardRate, 1565.6);
+    close(computeImport(fees).shipmentKiqd, usdToKiqd(300, cardRate));
+    close(computeImport({ ...fees, intlShippingUsd: 100 }).shipmentKiqd - computeImport(fees).shipmentKiqd, usdToKiqd(100, 1520));
+    // 2$ CPA × card rate ÷ 0.8
+    close(computeImport(fees).adPerUnitKiqd, usdToKiqd(2, cardRate) / 0.8);
+  });
+
+  it("keeps break-even CPA exact when a card fee applies", () => {
+    const fees = { ...base, cardFeePct: 3.678 };
+    const r = computeImport(fees);
+    close(computeImport({ ...fees, cpaUsd: r.breakEvenCpaUsd }).profitPerUnitKiqd, 0);
   });
 
   it("charges ads per delivered unit: CPA ÷ delivery rate ÷ units per order", () => {
@@ -149,6 +166,17 @@ describe("re-import from history", () => {
     // No double counting of delivery or returns: matches (revenue − cost − ads) ÷ units.
     close(r.adPerUnitKiqd, 500 / 120);
     close(r.profitPerUnitKiqd, (3000 - 900 - 500) / 120);
+    close(r.profitPerUnitKiqd, d.profitPerUnitKiqd);
+  });
+
+  it("round-trips the historical ad cost when a card fee applies", () => {
+    const d = deriveFromHistory(history);
+    const fx = 1520;
+    const card = 3.678;
+    const inputs = historyToInputs(d, cardFxRate(fx, card));
+    const r = computeImport({ ...base, ...inputs, fxRate: fx, cardFeePct: card, quantity: 1000,
+      unitPriceUsd: kiqdToUsd(d.cogsPerUnitKiqd, cardFxRate(fx, card)), intlShippingUsd: 0 });
+    close(r.adPerUnitKiqd, 500 / 120);
     close(r.profitPerUnitKiqd, d.profitPerUnitKiqd);
   });
 

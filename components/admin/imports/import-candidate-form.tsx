@@ -39,6 +39,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  cardFxRate,
   computeImport,
   historyToInputs,
   importSignal,
@@ -54,6 +55,7 @@ import {
   refreshImportSnapshot,
   updateImportCandidate,
   type CandidateDTO,
+  type ImportFxDefault,
   type ImportSettingsDTO,
   type ReimportHistory,
 } from "@/lib/actions/import.actions";
@@ -108,7 +110,7 @@ const num = (v: string) => {
 function initialState(
   c: CandidateDTO | undefined,
   settings: ImportSettingsDTO,
-  fx: number | null,
+  fx: ImportFxDefault | null,
   preset?: ProductOption,
 ): FormState {
   if (c) {
@@ -152,9 +154,10 @@ function initialState(
     unitPriceUsd: "",
     intlShippingUsd: "0",
     alibabaFeePct: s(settings.alibabaFeePct),
-    cardFeePct: s(settings.cardFeePct),
+    // من سعر الصرف الساري: دولار البطاقة هنا = سعر الصرف في صفحة المصاريف.
+    cardFeePct: s(fx?.cardFeePct ?? settings.cardFeePct),
     cardFixedUsd: "0",
-    fxRate: s(fx),
+    fxRate: s(fx?.fxRate),
     customsKiqd: "0",
     oneOffKiqd: "0",
     opsCostPerUnitKiqd: s(settings.opsCostPerUnitKiqd),
@@ -333,7 +336,7 @@ export default function ImportCandidateForm({
   candidate?: CandidateDTO;
   settings: ImportSettingsDTO;
   products: ProductOption[];
-  fxDefault: number | null;
+  fxDefault: ImportFxDefault | null;
   presetProductId?: string;
   comparison?: React.ReactNode;
   /** يفتح نافذة «إضافة الشحنة للمخزون» مباشرة (من زر في جدول الاستيراد). */
@@ -357,7 +360,13 @@ export default function ImportCandidateForm({
   const r = useMemo(() => computeImport(inputs), [inputs]);
   const signal = importSignal(r, settings.targetMarginPct);
   const fx = num(f.fxRate);
-  const usdHint = (usd: string) => (fx > 0 && num(usd) > 0 ? `≈ ${fmtK(usdToKiqd(num(usd), fx))}` : undefined);
+  // دولار البطاقة (البضاعة وعمولة علي بابا والإعلانات)؛ الشحن الدولي نقداً بسعر السوق.
+  const cardRate = cardFxRate(fx, num(f.cardFeePct));
+  const usdHint = (usd: string, rate = cardRate) => (rate > 0 && num(usd) > 0 ? `≈ ${fmtK(usdToKiqd(num(usd), rate))}` : undefined);
+  // مرشّح قديم: سعره يشمل عمولة البطاقة أصلاً ثم تُضاف النسبة مرة ثانية.
+  const doubleCard = !!fxDefault && !locked && num(f.cardFeePct) > 0 && fx >= fxDefault.cardRate * 0.995;
+  const applyFxDefault = () =>
+    fxDefault && setF((p) => ({ ...p, fxRate: s(fxDefault.fxRate), cardFeePct: s(fxDefault.cardFeePct) }));
   const kHint = (k: string) => (num(k) !== 0 ? `= ${fmtKExact(num(k))}` : undefined);
 
   // ── التاريخ الفعلي لإعادة الاستيراد ──
@@ -389,9 +398,9 @@ export default function ImportCandidateForm({
         const h = await getReimportHistory(productId, days);
         setHistory(h);
         // منتج مرشح جديد: تُعبّأ الأرقام الفعلية تلقائياً مرة واحدة.
-        if (!candidate && !autoApplied.current && fx > 0) {
+        if (!candidate && !autoApplied.current && cardRate > 0) {
           autoApplied.current = true;
-          applyHistory(h, fx);
+          applyHistory(h, cardRate);
         }
       } catch {
         toast({ variant: "destructive", description: "تعذّر تحميل الأرقام الفعلية" });
@@ -635,7 +644,7 @@ export default function ImportCandidateForm({
                         </tr>
                         <tr className="border-b">
                           <td>تكلفة الإعلان لكل طلب</td>
-                          <td className="text-center">{fmtUsd(fx > 0 ? (d!.cpaKiqd * 1000) / fx : null)}</td>
+                          <td className="text-center">{fmtUsd(cardRate > 0 ? (d!.cpaKiqd * 1000) / cardRate : null)}</td>
                           <td className="text-center">{fmtUsd(num(f.cpaUsd))}</td>
                         </tr>
                         <tr className="border-b">
@@ -656,7 +665,7 @@ export default function ImportCandidateForm({
                 )}
 
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" disabled={!hasHistory || fx <= 0 || locked} onClick={() => history && applyHistory(history, fx)}>
+                  <Button size="sm" variant="outline" disabled={!hasHistory || cardRate <= 0 || locked} onClick={() => history && applyHistory(history, cardRate)}>
                     استخدم الأرقام الفعلية
                   </Button>
                 </div>
@@ -718,23 +727,48 @@ export default function ImportCandidateForm({
         )}
 
         <Section step={2} icon={Ship} title="الشراء من الصين" description="سعر المورد والشحن والعمولات بالدولار">
+          {doubleCard && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+              <span className="flex items-start gap-1.5">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                يبدو أن عمولة البطاقة محسوبة مرتين: سعر الصرف هنا يشملها أصلاً ({fmtNum(fx, 2)}) ثم تُضاف {fmtNum(num(f.cardFeePct), 3)}٪ فوقه.
+              </span>
+              <Button size="sm" variant="outline" className="h-7" onClick={applyFxDefault}>
+                استخدم السعر الساري
+              </Button>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Field id="ic-qty" label="الكمية" unit="قطعة" step="1" value={f.quantity} onChange={set("quantity")} disabled={locked} />
-            <Field id="ic-unit" label="سعر القطعة" unit="$" value={f.unitPriceUsd} onChange={set("unitPriceUsd")} hint={usdHint(f.unitPriceUsd)} disabled={locked} />
-            <Field id="ic-ship" label="الشحن الدولي للشحنة كاملة" unit="$" value={f.intlShippingUsd} onChange={set("intlShippingUsd")} hint={usdHint(f.intlShippingUsd)} disabled={locked} />
-            <Field id="ic-ali" label="عمولة علي بابا" unit="٪" value={f.alibabaFeePct} onChange={set("alibabaFeePct")} hint="على البضاعة + الشحن" disabled={locked} />
-            <Field id="ic-card" label="عمولة البطاقة" unit="٪" value={f.cardFeePct} onChange={set("cardFeePct")} hint="على كل ما يُدفع بالبطاقة" disabled={locked} />
+            <Field id="ic-unit" label="سعر القطعة (مع الشحن داخل الصين)" unit="$" value={f.unitPriceUsd} onChange={set("unitPriceUsd")} hint={usdHint(f.unitPriceUsd)} disabled={locked} />
+            <Field id="ic-ship" label="الشحن الدولي (الصين ← العراق) نقداً" unit="$" value={f.intlShippingUsd} onChange={set("intlShippingUsd")} hint={usdHint(f.intlShippingUsd, fx) ?? "بلا عمولات — يُدفع نقداً"} disabled={locked} />
+            <Field id="ic-ali" label="عمولة علي بابا" unit="٪" value={f.alibabaFeePct} onChange={set("alibabaFeePct")} hint="على البضاعة" disabled={locked} />
+            <Field
+              id="ic-card"
+              label="عمولة البطاقة والمنفذ"
+              unit="٪"
+              value={f.cardFeePct}
+              onChange={set("cardFeePct")}
+              hint={cardRate > 0 ? `على البضاعة + عمولة علي بابا والإعلانات · دولار البطاقة = ${fmtNum(cardRate, 2)} د.ع` : "على البضاعة + عمولة علي بابا والإعلانات"}
+              disabled={locked}
+            />
             <Field
               id="ic-fx"
-              label="سعر الصرف (للبضاعة والإعلانات)"
+              label="سعر الدولار في السوق"
               unit="د.ع/$"
               value={f.fxRate}
               onChange={set("fxRate")}
               disabled={locked}
               hint={
                 fxDefault ? (
-                  <button type="button" className="underline-offset-2 hover:underline" disabled={locked} onClick={() => set("fxRate")(String(fxDefault))}>
-                    السعر الساري: {fmtNum(fxDefault)}
+                  <button
+                    type="button"
+                    className="text-start underline-offset-2 hover:underline"
+                    disabled={locked}
+                    onClick={applyFxDefault}
+                    title={fxDefault.fromBreakdown ? "من تفصيل سعر الصرف في صفحة المصاريف" : "السعر المباشر في صفحة المصاريف يُعتبر شاملاً لعمولة البطاقة"}
+                  >
+                    الساري: {fmtNum(fxDefault.fxRate, 2)} + {fmtNum(fxDefault.cardFeePct, 3)}٪ = {fmtNum(fxDefault.cardRate, 2)}
                   </button>
                 ) : (
                   "لا يوجد سعر صرف مسجّل"
@@ -854,9 +888,9 @@ export default function ImportCandidateForm({
           <div className="space-y-1.5">
             <p className="text-xs font-semibold text-muted-foreground">تكلفة الشحنة</p>
             <Line label="البضاعة" value={fmtUsd(r.goodsUsd)} muted />
-            <Line label="الشحن الدولي" value={fmtUsd(inputs.intlShippingUsd)} muted />
+            <Line label="الشحن الدولي (نقداً)" value={fmtUsd(inputs.intlShippingUsd)} muted />
             <Line label="عمولة علي بابا" value={fmtUsd(r.alibabaFeeUsd)} muted />
-            <Line label="عمولة البطاقة" value={fmtUsd(r.cardFeeUsd)} muted />
+            <Line label="عمولة البطاقة والمنفذ" value={fmtUsd(r.cardFeeUsd)} muted />
             <Line label="المدفوع بالدولار" value={fmtUsd(r.shipmentUsd)} />
             <Line label="بالدينار + الجمارك والإضافي" value={fmtK(r.shipmentKiqd)} strong />
           </div>
@@ -930,7 +964,7 @@ export default function ImportCandidateForm({
               لقطة الطلب ({new Date(snap.at).toLocaleDateString("en-GB")})
             </p>
             <Line label="ربح القطعة المجمَّد" value={fmtK(snap.result.profitPerUnitKiqd)} tone={profitTone(snap.result.profitPerUnitKiqd)} />
-            <Line label="سعر الصرف المجمَّد" value={fmtNum(snap.inputs.fxRate)} muted />
+            <Line label="سعر الدولار المجمَّد" value={`${fmtNum(snap.inputs.fxRate, 2)} + ${fmtNum(snap.inputs.cardFeePct, 3)}٪`} muted />
             {snapDiffers && (
               <div className="space-y-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
                 <p>الحساب الحالي يختلف عن اللقطة. لوحة القيادة والمقارنة تعتمدان اللقطة.</p>
@@ -950,6 +984,7 @@ export default function ImportCandidateForm({
           onOpenChange={setArrivalOpen}
           candidate={candidate}
           inputs={inputs}
+          fxDefault={fxDefault}
           products={products}
           onRefreshProducts={async () => setProducts(await getProductsForImport())}
         />
@@ -965,6 +1000,7 @@ function ArrivalDialog({
   onOpenChange,
   candidate,
   inputs,
+  fxDefault,
   products,
   onRefreshProducts,
 }: {
@@ -972,6 +1008,7 @@ function ArrivalDialog({
   onOpenChange: (v: boolean) => void;
   candidate: CandidateDTO;
   inputs: ImportInputs;
+  fxDefault: ImportFxDefault | null;
   products: ProductOption[];
   onRefreshProducts: () => Promise<void>;
 }) {
@@ -1044,7 +1081,22 @@ function ArrivalDialog({
             <Field id="ar-qty" label="الكمية المستلمة فعلاً" unit="قطعة" step="1" value={receivedQty} onChange={setReceivedQty} hint={`المطلوبة: ${fmtNum(inputs.quantity)}`} />
             <Field id="ar-ship" label="الشحن الدولي الفعلي" unit="$" value={shipping} onChange={setShipping} />
             <Field id="ar-customs" label="الجمارك الفعلية" unit="ألف د.ع" value={customs} onChange={setCustoms} hint={num(customs) ? `= ${fmtKExact(num(customs))}` : undefined} />
-            <Field id="ar-fx" label="سعر الصرف الفعلي" unit="د.ع/$" value={fx} onChange={setFx} />
+            <Field
+              id="ar-fx"
+              label="سعر الدولار في السوق (فعلي)"
+              unit="د.ع/$"
+              value={fx}
+              onChange={setFx}
+              hint={
+                fxDefault && inputs.cardFeePct > 0 && num(fx) >= fxDefault.cardRate * 0.995 ? (
+                  <button type="button" className="text-start text-amber-700 underline-offset-2 hover:underline dark:text-amber-400" onClick={() => setFx(String(fxDefault.fxRate))}>
+                    يشمل عمولة البطاقة أصلاً — استخدم سعر السوق {fmtNum(fxDefault.fxRate, 2)}
+                  </button>
+                ) : (
+                  `دولار البطاقة = ${fmtNum(cardFxRate(num(fx), inputs.cardFeePct), 2)} د.ع (+${fmtNum(inputs.cardFeePct, 3)}٪)`
+                )
+              }
+            />
           </div>
           <div className="space-y-1 rounded-lg bg-muted p-3 text-sm">
             <Line label="التكلفة الواصلة الفعلية للقطعة" value={fmtK(landed)} strong />

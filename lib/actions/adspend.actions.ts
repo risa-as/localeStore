@@ -105,17 +105,17 @@ export async function getFxRates(): Promise<FxRateRow[]> {
 }
 
 /** السعر الساري حالياً (أو آخر سعر مسجّل) لبطاقة العرض. */
-export async function getCurrentFx(): Promise<{ rate: number | null; fromDate: string | null }> {
+export async function getCurrentFx(): Promise<{ rate: number | null; fromDate: string | null; note?: string | null }> {
   await requireAdmin();
   const today = new Date(`${toBaghdadDateStr(new Date())}T00:00:00.000Z`);
   const open = await prisma.fxRate.findFirst({
     where: fxPeriodWhere(today),
     orderBy: { fromDate: "desc" },
   });
-  if (open) return { rate: Number(open.rate), fromDate: open.fromDate.toISOString().slice(0, 10) };
+  if (open) return { rate: Number(open.rate), fromDate: open.fromDate.toISOString().slice(0, 10), note: open.note };
   const last = await prisma.fxRate.findFirst({ orderBy: { fromDate: "desc" } });
   return last
-    ? { rate: Number(last.rate), fromDate: last.fromDate.toISOString().slice(0, 10) }
+    ? { rate: Number(last.rate), fromDate: last.fromDate.toISOString().slice(0, 10), note: last.note }
     : { rate: null, fromDate: null };
 }
 
