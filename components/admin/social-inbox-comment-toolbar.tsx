@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
-import { AlertTriangle, Loader2, Package, Plus, RotateCcw, Search, Settings2, Square, X, Zap } from "lucide-react";
+import { AlertTriangle, Loader2, Package, Pencil, Plus, RotateCcw, Search, Settings2, Square, X, Zap } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,9 +33,32 @@ export default function SocialInboxCommentToolbar({ library, product, productSou
   const [editorOpen, setEditorOpen] = useState(false);
   const [confirm, setConfirm] = useState<BulkGroup | null>(null);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  // تعديل نص الرد من نافذة التأكيد نفسها؛ null = النص المحفوظ كما هو.
+  const [draft, setDraft] = useState<{ publicText: string; privateText: string } | null>(null);
+  const [saveDraft, setSaveDraft] = useState(true);
+  const reply = confirm ? (draft ? { ...confirm.reply, ...draft } : confirm.reply) : null;
+  const draftError = !draft ? ""
+    : !draft.publicText.trim() && !draft.privateText.trim() ? "اكتب رداً علنياً أو رسالة خاصة على الأقل."
+    : replyVariants(draft.publicText).some(variant => variant.length > 1000) ? "كل صيغة للرد العلني يجب ألا تتجاوز 1000 حرف."
+    : draft.privateText.length > 1000 ? "الرسالة الخاصة لا تتجاوز 1000 حرف." : "";
   const chosen = confirm ? confirm.items.filter(item => !excluded.has(item.id)).slice(0, BULK_LIMIT) : [];
-  const preview = chosen.length && confirm ? expandCommentReply(confirm.reply, chosen[0].title, product, 0) : null;
+  const preview = chosen.length && reply && !draftError ? expandCommentReply(reply, chosen[0].title, product, 0) : null;
   const ordersWarning = !!confirm?.reply.intents.includes("order");
+  const addToDraft = (target: "publicText" | "privateText", field: string) => setDraft(prev => {
+    if (!prev) return prev;
+    const text = prev[target];
+    return { ...prev, [target]: `${text}${text && !/\s$/.test(text) ? " " : ""}{${field}}` };
+  });
+  const closeConfirm = () => { setConfirm(null); setDraft(null); };
+  const start = () => {
+    if (!confirm || !reply) return;
+    const edited = !!draft && (draft.publicText.trim() !== confirm.reply.publicText || draft.privateText.trim() !== confirm.reply.privateText);
+    const final = edited ? { ...reply, publicText: reply.publicText.trim(), privateText: reply.privateText.trim() } : confirm.reply;
+    // يُحفظ في قائمة الردود ليُستخدم بالنص الجديد في المرات القادمة (الأزرار السريعة والجماعي).
+    if (edited && saveDraft) library.save(library.replies.map(item => item.id === final.id ? final : item));
+    onStartBulk(final, chosen);
+    closeConfirm();
+  };
 
   return <div className="rounded-lg border bg-background p-2 space-y-2">
     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -66,19 +89,21 @@ export default function SocialInboxCommentToolbar({ library, product, productSou
       {groups.map(group => <Button key={group.reply.id} size="sm" variant="outline" className="h-7" disabled={disabled} onClick={() => {
         // "We received your order" goes only to comments whose order is registered, unless ticked by hand.
         setExcluded(new Set(group.reply.intents.includes("order") ? group.items.filter(item => !item.ordered).map(item => item.id) : []));
+        setDraft(null);
+        setSaveDraft(true);
         setConfirm(group);
       }}>
         {group.reply.label} ({group.items.length})
       </Button>)}
     </div>}
 
-    <Dialog open={!!confirm} onOpenChange={open => { if (!open) setConfirm(null); }}>
+    <Dialog open={!!confirm} onOpenChange={open => { if (!open) closeConfirm(); }}>
       <DialogContent dir="rtl" className="sm:max-w-lg max-h-[85dvh] overflow-auto">
         <DialogHeader>
           <DialogTitle>الرد على {chosen.length} تعليقاً بـ «{confirm?.reply.label}»؟</DialogTitle>
           <DialogDescription>
             التعليقات المحمّلة التي لم تُرد عليها الصفحة. أزل علامة أي تعليق لا تريد الرد عليه. يُرسل تعليقاً كل بضع ثوانٍ ({BULK_LIMIT} كحد أقصى في كل مرة)، ويتوقف فوراً إذا اعترضت Meta، ويمكنك إيقافه في أي وقت.
-            {confirm && replyVariants(confirm.reply.publicText).length > 1 ? ` يتناوب بين ${replyVariants(confirm.reply.publicText).length} صيغ للرد العلني.` : ""}
+            {reply && replyVariants(reply.publicText).length > 1 ? ` يتناوب بين ${replyVariants(reply.publicText).length} صيغ للرد العلني.` : ""}
           </DialogDescription>
         </DialogHeader>
         {ordersWarning && <p className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
@@ -91,16 +116,45 @@ export default function SocialInboxCommentToolbar({ library, product, productSou
           <span className="min-w-0"><span className="font-semibold">{item.title}</span>{item.ordered && <span className="ms-1 text-emerald-700 dark:text-emerald-400">(سُجّل الطلب)</span>}: <span dir="auto">{item.text}</span></span>
         </label>)}</div>}
         {confirm && confirm.items.length - excluded.size > BULK_LIMIT && <p className="text-[11px] text-muted-foreground">سيُرد على أول {BULK_LIMIT}؛ شغّله مرة أخرى للباقي.</p>}
+        {confirm && (draft ? <div className="space-y-3 rounded-lg border p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold">تعديل نص «{confirm.reply.label}»</p>
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setDraft(null)}>تراجع عن التعديل</Button>
+          </div>
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold">رسالة خاصة <span className="font-normal text-muted-foreground">(اختياري — تُرسل أولاً)</span>
+              <Textarea dir="auto" maxLength={1000} rows={4} value={draft.privateText} onChange={e => setDraft({ ...draft, privateText: e.target.value })} className="mt-1 text-sm" /></label>
+            <FieldButtons onAdd={field => addToDraft("privateText", field)} />
+            {confirm.reply.intents.includes("order") && <div className="flex flex-wrap gap-1 items-center"><span className="text-[11px] text-muted-foreground">من الطلب المسجّل:</span>
+              {ORDER_CHIPS.map(field => <Button key={field} type="button" size="sm" variant="outline" className="h-6 px-1.5 text-[11px]" onClick={() => addToDraft("privateText", field)}>{`{${field}}`}</Button>)}</div>}
+          </div>
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold">الرد العلني تحت التعليق
+              <Textarea dir="auto" maxLength={3000} rows={4} value={draft.publicText} onChange={e => setDraft({ ...draft, publicText: e.target.value })} className="mt-1 text-sm" /></label>
+            <FieldButtons onAdd={field => addToDraft("publicText", field)} />
+            <p className="text-[11px] text-muted-foreground">لعدة صيغ ضع سطراً فيه --- فقط بين كل صيغة.</p>
+          </div>
+          <label className="flex items-center gap-2 text-xs">
+            <Checkbox checked={saveDraft} onCheckedChange={value => setSaveDraft(value === true)} />
+            احفظ التعديل في رد «{confirm.reply.label}» للمرات القادمة
+          </label>
+          {draftError && <p role="alert" className="text-xs text-destructive">{draftError}</p>}
+        </div> : <div className="flex justify-end">
+          <Button type="button" size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setDraft({ publicText: confirm.reply.publicText, privateText: confirm.reply.privateText })}>
+            <Pencil className="size-3.5" />تعديل النص
+          </Button>
+        </div>)}
         {preview && (preview.missing.length
           ? <p role="alert" className="text-sm text-destructive">لا يمكن الإرسال: الرد يحتاج {preview.missing.join("، ")}. اختر منتج المنشور أولاً.</p>
           : <div className="space-y-2 text-sm">
+            {draft && <p className="text-xs font-semibold text-muted-foreground">المعاينة بعد التعديل:</p>}
             {preview.privateText && <div><p className="text-xs font-semibold mb-1">رسالة خاصة (تُرسل أولاً):</p><p dir="auto" className="whitespace-pre-wrap rounded-md border bg-muted/30 p-2">{preview.privateText}</p></div>}
             {preview.publicText && <div><p className="text-xs font-semibold mb-1">رد علني:</p><p dir="auto" className="whitespace-pre-wrap rounded-md border bg-muted/30 p-2">{preview.publicText}</p></div>}
             <p className="text-[11px] text-muted-foreground">معاينة أول تعليق ({chosen[0]?.title}). يتغير الاسم والصيغة لكل زبون{preview.needsOrder ? "، وتُملأ تفاصيل الطلب من الطلب المسجّل لكل تعليق" : ""}.</p>
           </div>)}
         <DialogFooter className="gap-2 sm:gap-0">
-          <Button variant="outline" onClick={() => setConfirm(null)}>إلغاء</Button>
-          <Button disabled={!preview || preview.missing.length > 0} onClick={() => { if (confirm) onStartBulk(confirm.reply, chosen); setConfirm(null); }}>ابدأ الرد</Button>
+          <Button variant="outline" onClick={closeConfirm}>إلغاء</Button>
+          <Button disabled={!preview || preview.missing.length > 0 || !!draftError} onClick={start}>ابدأ الرد</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
