@@ -2,7 +2,7 @@ import { graphGetAll } from "./graph";
 import { prisma } from "@/db/prisma";
 import { UNLINKED_AD_SPEND_SLUG } from "@/lib/constants/internal-products";
 import { fxPeriodWhere } from "@/lib/fx-periods";
-import { fxPeriodIncludes } from "@/lib/fx-periods";
+import { resolveFxPeriod } from "@/lib/fx-rate";
 import { persistDailySpend } from "./adspend-storage";
 
 /**
@@ -223,7 +223,8 @@ export async function syncSpendForRange(token: string, from: string, to: string,
   for (let offset = 0; offset < observations.length; offset += 3) {
     await Promise.all(observations.slice(offset, offset + 3).map(async row => {
       const day = new Date(`${row.date}T00:00:00.000Z`);
-      const rate = rates.find(rate => fxPeriodIncludes(rate, day));
+      // نفس قاعدة إعادة التقييم عند تعديل سعر: أحدث فترة تغطي اليوم.
+      const rate = resolveFxPeriod(rates, day);
       const productId = resolve.get(row.campaignId)?.productId || unlinkedProductId!;
       if (!resolve.has(row.campaignId)) unlinked += 1;
       if (!rate) {

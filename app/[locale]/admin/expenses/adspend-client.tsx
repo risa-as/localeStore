@@ -36,6 +36,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import { effectiveFxRate, validFxBreakdown, type FxBreakdown } from "@/lib/fx-rate";
 import {
   checkFxOverlap,
   deleteFxRate,
@@ -47,7 +48,10 @@ import {
   getFxRates,
   getLastSync,
   linkCampaignsBulk,
+  previewFxRateEdit,
   saveFxRate,
+  updateFxRate,
+  type FxEditPreview,
   syncAdSpendOnDate,
   type AdAccountOption,
   type PeriodCampaign,
@@ -101,6 +105,246 @@ function daysAgoStr(n: number): string {
 }
 /* ─── بطاقة سعر الصرف ─────────────────────────────────────────────────────── */
 
+/* ─── نموذج سعر الصرف: تفصيل (سوق + منفذ + بطاقة) أو سعر مباشر ─────────── */
+
+type FxForm = {
+  mode: "breakdown" | "direct";
+  market: string;
+  topupFee: string;
+  topupPer: string;
+  cardPct: string;
+  rate: string;
+  fromDate: string;
+  toDate: string;
+  note: string;
+};
+
+const emptyFxForm = (): FxForm => ({
+  mode: "breakdown",
+  market: "",
+  topupFee: "1000",
+  topupPer: "100",
+  cardPct: "3",
+  rate: "",
+  fromDate: "",
+  toDate: "",
+  note: "",
+});
+
+function fxFormBreakdown(f: FxForm): FxBreakdown {
+  return {
+    marketRate: Number(f.market),
+    topupFeeIqd: Number(f.topupFee || 0),
+    topupPerUsd: Number(f.topupPer),
+    cardFeePct: Number(f.cardPct || 0),
+  };
+}
+
+/** السعر الفعلي كما سيحسبه الخادم، أو null إن كان النموذج ناقصاً. */
+function fxFormRate(f: FxForm): number | null {
+  if (f.mode === "direct") return Number(f.rate) > 0 ? Number(f.rate) : null;
+  const b = fxFormBreakdown(f);
+  return validFxBreakdown(b) ? null : effectiveFxRate(b);
+}
+
+function fxFormPayload(f: FxForm) {
+  return {
+    ...(f.mode === "breakdown" ? { breakdown: fxFormBreakdown(f), rate: fxFormRate(f) ?? 0 } : { rate: Number(f.rate), breakdown: null }),
+    fromDate: f.fromDate,
+    toDate: f.toDate || null,
+    note: f.note || null,
+  };
+}
+
+const fmtRate = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+function fxBreakdownText(b: FxBreakdown) {
+  return `سوق ${fmtRate(b.marketRate)} + منفذ ${fmtRate(b.topupFeeIqd)} د.ع/${fmtRate(b.topupPerUsd)}$ + بطاقة ${fmtRate(b.cardFeePct)}%`;
+}
+
+function FxRateFields({ value: f, onChange }: { value: FxForm; onChange: (f: FxForm) => void }) {
+  const set = (k: keyof FxForm) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...f, [k]: e.target.value });
+  const rate = fxFormRate(f);
+  const b = fxFormBreakdown(f);
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
+        {(["breakdown", "direct"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => onChange({ ...f, mode: m, rate: m === "direct" && !f.rate && rate ? String(rate) : f.rate })}
+            className={cn(
+              "rounded-md px-2 py-1.5 transition-colors",
+              f.mode === m ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {m === "breakdown" ? "سعر السوق + العمولات" : "سعر نهائي مباشر"}
+          </button>
+        ))}
+      </div>
+
+      {f.mode === "breakdown" ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <label className="text-xs text-muted-foreground">سعر السوق (د.ع / $1)</label>
+              <Input type="number" min={1} value={f.market} onChange={set("market")} placeholder="مثلاً 1520" className="mt-1" dir="ltr" />
+            </div>
+            <div>
+              <label className="text-xs text-muted-foreground">عمولة المنفذ (د.ع)</label>
+              <Input type="number" min={0} value={f.topupFee} onChange={set("topupFee")} className="mt-1" dir="ltr" />
+            </div>
+            <div>
+              <label className="text-xs text-muted-foreground">على كل ($)</label>
+              <Input type="number" min={1} value={f.topupPer} onChange={set("topupPer")} className="mt-1" dir="ltr" />
+            </div>
+            <div className="col-span-2">
+              <label className="text-xs text-muted-foreground">عمولة شركة البطاقة (%)</label>
+              <Input type="number" min={0} step="0.01" value={f.cardPct} onChange={set("cardPct")} className="mt-1" dir="ltr" />
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+            <span className="text-xs text-muted-foreground" dir={rate !== null ? "ltr" : undefined}>
+              {rate !== null && b.topupPerUsd > 0
+                ? `(${fmtRate(b.marketRate)} + ${fmtRate(b.topupFeeIqd / b.topupPerUsd)}) × ${fmtRate(1 + b.cardFeePct / 100)}`
+                : "أكمل الحقول لحساب السعر"}
+            </span>
+            <span className="text-sm font-bold" dir="ltr">
+              {rate !== null ? `1 $ = ${fmtRate(rate)} د.ع` : "—"}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <label className="text-xs text-muted-foreground">السعر النهائي (د.ع / $1)</label>
+          <Input type="number" min={1} value={f.rate} onChange={set("rate")} placeholder="مثلاً 1576" className="mt-1" dir="ltr" />
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="text-xs text-muted-foreground">من تاريخ</label>
+          <Input type="date" value={f.fromDate} onChange={set("fromDate")} className="mt-1" />
+        </div>
+        <div>
+          <label className="text-xs text-muted-foreground">إلى تاريخ (فارغ = ساري)</label>
+          <Input type="date" value={f.toDate} onChange={set("toDate")} className="mt-1" />
+        </div>
+        <div className="col-span-2">
+          <label className="text-xs text-muted-foreground">ملاحظة (اختياري)</label>
+          <Input value={f.note} onChange={set("note")} placeholder="مثلاً منفذ أبو علي" className="mt-1" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** تعديل فترة: يعرض أثرها على صفوف الصرف المستوردة وصفحة الأرباح قبل الحفظ. */
+function FxRateEditDialog({ row, onClose, onSaved }: { row: FxRateRow | null; onClose: () => void; onSaved: () => void }) {
+  const { toast } = useToast();
+  // يُعاد تركيب المكوّن لكل فترة (key)، فيبدأ النموذج من بياناتها.
+  const [form, setForm] = useState<FxForm>(() => {
+    const b = row?.breakdown;
+    if (!row) return emptyFxForm();
+    return {
+      mode: b ? "breakdown" : "direct",
+      market: b ? String(b.marketRate) : "",
+      topupFee: b ? String(b.topupFeeIqd) : "1000",
+      topupPer: b ? String(b.topupPerUsd) : "100",
+      cardPct: b ? String(b.cardFeePct) : "3",
+      rate: String(row.rate),
+      fromDate: row.fromDate,
+      toDate: row.toDate ?? "",
+      note: row.note ?? "",
+    };
+  });
+  // الأثر محفوظ مع مفتاح المدخلات التي حُسب لها؛ أي اختلاف = جارٍ الحساب.
+  const [result, setResult] = useState<{ key: string; data: FxEditPreview | null; error: string | null } | null>(null);
+  const [saving, startSave] = useTransition();
+
+  const rate = fxFormRate(form);
+  const payloadKey = row && rate !== null && form.fromDate ? JSON.stringify(fxFormPayload(form)) : "";
+  const preview = {
+    loading: !!payloadKey && result?.key !== payloadKey,
+    data: result?.key === payloadKey ? result.data : null,
+    error: result?.key === payloadKey ? result.error : null,
+  };
+  useEffect(() => {
+    if (!row || !payloadKey) return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      previewFxRateEdit({ id: row.id, ...JSON.parse(payloadKey) })
+        .then((r) => {
+          if (!alive) return;
+          setResult(r.success ? { key: payloadKey, data: r.preview, error: null } : { key: payloadKey, data: null, error: r.message });
+        })
+        .catch(() => alive && setResult({ key: payloadKey, data: null, error: "تعذّر حساب الأثر" }));
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [row, payloadKey]);
+
+  const save = () =>
+    startSave(async () => {
+      if (!row) return;
+      const r = await updateFxRate({ id: row.id, ...fxFormPayload(form) });
+      toast({ description: r.message, variant: r.success ? undefined : "destructive", duration: r.revaluedRows ? 9000 : undefined });
+      if (r.success) onSaved();
+    });
+
+  const p = preview.data;
+  return (
+    <Dialog open={!!row} onOpenChange={(o) => !o && !saving && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>تعديل سعر الصرف</DialogTitle>
+        </DialogHeader>
+        <FxRateFields value={form} onChange={setForm} />
+        <div
+          className={cn(
+            "rounded-lg border p-3 text-xs",
+            preview.error ? "border-red-300 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300" : "bg-muted/40",
+          )}
+        >
+          {preview.error ? (
+            <p className="flex items-start gap-1.5">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {preview.error}
+            </p>
+          ) : preview.loading || !p ? (
+            <p className="flex items-center gap-1.5 text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> جارٍ حساب الأثر على صفحة الأرباح…
+            </p>
+          ) : p.changedRows === 0 ? (
+            <p className="text-muted-foreground">لا يغيّر التعديل أي صرف مستورد.</p>
+          ) : (
+            <p>
+              سيُعاد حساب <strong>{p.changedRows}</strong> صف مستورد (
+              <span dir="ltr">{p.usd.toFixed(2)} $</span>) بالسعر الجديد. أثره على صفحة الأرباح:{" "}
+              <strong className={p.diffIQD > 0 ? "text-red-600 dark:text-red-400" : "text-green-600 dark:text-green-400"}>
+                {p.diffIQD > 0 ? "+" : ""}
+                {Math.round(p.diffIQD).toLocaleString("en-US")} د.ع
+              </strong>{" "}
+              {p.diffIQD > 0 ? "تكلفة إعلان أعلى" : "تكلفة إعلان أقل"}.
+            </p>
+          )}
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>
+            إلغاء
+          </Button>
+          <Button size="sm" onClick={save} disabled={saving || rate === null || !form.fromDate || !!preview.error || preview.loading}>
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : p?.changedRows ? "حفظ وإعادة الحساب" : "حفظ"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function FxRateCard({
   onChanged,
   refreshKey,
@@ -115,10 +359,9 @@ function FxRateCard({
     fromDate: null,
   });
   const [open, setOpen] = useState(false);
-  const [rate, setRate] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [note, setNote] = useState("");
+  const [form, setForm] = useState<FxForm>(emptyFxForm);
+  const [editing, setEditing] = useState<FxRateRow | null>(null);
+  const formRate = fxFormRate(form);
   const [overlap, setOverlap] = useState<{
     overlaps: FxOverlap[];
     totalDiffIQD: number;
@@ -136,13 +379,7 @@ function FxRateCard({
 
   const submit = (revalue: boolean) => {
     startSave(async () => {
-      const r = await saveFxRate({
-        rate: Number(rate),
-        fromDate,
-        toDate: toDate || null,
-        note: note || null,
-        revalue,
-      });
+      const r = await saveFxRate({ ...fxFormPayload(form), revalue });
       toast({
         description:
           r.message +
@@ -155,10 +392,7 @@ function FxRateCard({
       if (r.success) {
         setOpen(false);
         setOverlap(null);
-        setRate("");
-        setFromDate("");
-        setToDate("");
-        setNote("");
+        setForm(emptyFxForm());
         reload();
         onChanged?.();
       }
@@ -166,15 +400,15 @@ function FxRateCard({
   };
 
   const onCheck = () => {
-    if (!(Number(rate) > 0) || !fromDate) {
+    if (formRate === null || !form.fromDate) {
       toast({ description: "أدخل السعر وتاريخ البداية", variant: "destructive" });
       return;
     }
     startCheck(async () => {
       const r = await checkFxOverlap({
-        rate: Number(rate),
-        fromDate,
-        toDate: toDate || null,
+        rate: formRate,
+        fromDate: form.fromDate,
+        toDate: form.toDate || null,
       });
       if (r.overlaps.length === 0) {
         submit(false);
@@ -243,49 +477,7 @@ function FxRateCard({
             <DialogTitle>إضافة فترة سعر صرف</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-muted-foreground">السعر (د.ع / $1)</label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={rate}
-                  onChange={(e) => setRate(e.target.value)}
-                  placeholder="مثلاً 1310"
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-muted-foreground">ملاحظة (اختياري)</label>
-                <Input
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="سعر السوق"
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-muted-foreground">من تاريخ</label>
-                <Input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-muted-foreground">
-                  إلى تاريخ (فارغ = ساري حتى إشعار آخر)
-                </label>
-                <Input
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                  className="mt-1"
-                />
-              </div>
-            </div>
-
+            <FxRateFields value={form} onChange={setForm} />
             {overlap && overlap.overlaps.length > 0 && (
               <div className="rounded-lg border border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2">
                 <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
@@ -386,6 +578,24 @@ function FxRateCard({
         </DialogContent>
       </Dialog>
 
+      {rates.filter((r) => r.toDate === null).length > 1 && (
+        <p className="flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          يوجد {rates.filter((r) => r.toDate === null).length} فترات سارية بلا تاريخ نهاية؛ كل يوم يأخذ سعر أحدثها بدايةً. عدّل الفترة الأقدم وضع لها تاريخ نهاية حتى يكون الجدول واضحاً.
+        </p>
+      )}
+
+      <FxRateEditDialog
+        key={editing?.id ?? "none"}
+        row={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          reload();
+          onChanged?.();
+        }}
+      />
+
       {rates.length > 0 && (
         <div className="rounded-lg border overflow-hidden">
           <Table>
@@ -397,7 +607,7 @@ function FxRateCard({
                 <TableHead className="text-center">صفوف مستوردة</TableHead>
                 <TableHead className="text-right">إجمالي طبّق عليه</TableHead>
                 <TableHead>ملاحظة</TableHead>
-                <TableHead className="text-center w-12">حذف</TableHead>
+                <TableHead className="text-center w-24">إجراءات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -416,8 +626,13 @@ function FxRateCard({
                         {isCurrent && (
                           <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
                         )}
-                        {r.rate.toLocaleString()}
+                        {fmtRate(r.rate)}
                       </span>
+                      {r.breakdown && (
+                        <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">
+                          {fxBreakdownText(r.breakdown)}
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right text-xs text-muted-foreground" dir="ltr">
                       {r.fromDate}
@@ -452,14 +667,28 @@ function FxRateCard({
                       {r.note ?? "—"}
                     </TableCell>
                     <TableCell className="text-center">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => onDelete(r.id)}
-                        disabled={saving}
-                      >
-                        <Trash2 className="w-4 h-4 text-red-500" />
-                      </Button>
+                      <div className="flex items-center justify-center gap-0.5">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label="تعديل السعر"
+                          title="تعديل"
+                          onClick={() => setEditing(r)}
+                          disabled={saving}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label="حذف السعر"
+                          title="حذف"
+                          onClick={() => onDelete(r.id)}
+                          disabled={saving}
+                        >
+                          <Trash2 className="w-4 h-4 text-red-500" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );

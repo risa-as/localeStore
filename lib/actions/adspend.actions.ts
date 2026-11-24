@@ -4,6 +4,14 @@ import { prisma } from "@/db/prisma";
 import { requireAdministrator } from "@/lib/authorization";
 import { manualAdPortion } from "../manual-ad-coverage";
 import { fxPeriodIncludes, fxPeriodWhere } from "../fx-periods";
+import {
+  effectiveFxRate,
+  formatFxNote,
+  parseFxNote,
+  planFxRevaluation,
+  validFxBreakdown,
+  type FxBreakdown,
+} from "../fx-rate";
 import { saveCampaignProductLink } from "@/lib/meta/adspend-storage";
 import { revalidatePath } from "next/cache";
 import {
@@ -68,6 +76,8 @@ export type FxRateRow = {
   fromDate: string;
   toDate: string | null;
   note: string | null;
+  /** تفصيل السعر (سوق + منفذ + بطاقة) إن أُدخل بهذه الطريقة. */
+  breakdown: FxBreakdown | null;
   /** أيام الصرف المستوردة التي طُبِّق عليها هذا السعر فعلياً. */
   appliedDays: number;
   /** إجمالي الدولار الذي حُوِّل بهذا السعر. */
@@ -88,7 +98,7 @@ export async function getFxRates(): Promise<FxRateRow[]> {
     rate: Number(r.rate),
     fromDate: r.fromDate.toISOString().slice(0, 10),
     toDate: r.toDate ? r.toDate.toISOString().slice(0, 10) : null,
-    note: r.note,
+    ...parseFxNote(r.note),
     appliedDays: byRate.get(Number(r.rate))?.days ?? 0,
     appliedUsd: byRate.get(Number(r.rate))?.usd ?? 0,
   }));
@@ -178,15 +188,20 @@ export async function checkFxOverlap(input: {
 }
 
 /** حفظ فترة سعر. revalue: إعادة تقييم الصفوف المستوردة في التقاطع بالسعر الجديد. */
-export async function saveFxRate(input: {
+export async function saveFxRate(raw: {
   rate: number;
   fromDate: string;
   toDate?: string | null;
   note?: string | null;
   revalue?: boolean;
+  /** إن أُرسل يُحسب السعر منه على الخادم ويُحفظ في الملاحظة. */
+  breakdown?: FxBreakdown | null;
 }): Promise<{ success: boolean; message: string; revaluedRows?: number }> {
   await requireAdmin();
   try {
+    const priced = priceFromInput(raw);
+    if ("error" in priced) return { success: false, message: priced.error };
+    const input = { ...raw, rate: priced.rate, note: priced.note };
     if (!(input.rate > 0)) return { success: false, message: "أدخل سعراً صحيحاً" };
     const from = dayStart(new Date(`${input.fromDate}T00:00:00.000Z`));
     const to = input.toDate ? dayStart(new Date(`${input.toDate}T00:00:00.000Z`)) : null;
@@ -249,6 +264,131 @@ export async function deleteFxRate(id: string): Promise<{ success: boolean; mess
     return { success: true, message: "حُذفت الفترة." };
   } catch (e) {
     return { success: false, message: `فشل الحذف: ${(e as Error).message}` };
+  }
+}
+
+/** السعر والملاحظة من مدخلات النموذج: التفصيل يُحسب هنا ولا يُقبل سعر محسوب من المتصفح. */
+function priceFromInput(input: { rate?: number; note?: string | null; breakdown?: FxBreakdown | null }):
+  { rate: number; note: string | null } | { error: string } {
+  if (input.breakdown) {
+    const b = {
+      marketRate: Number(input.breakdown.marketRate),
+      topupFeeIqd: Number(input.breakdown.topupFeeIqd),
+      topupPerUsd: Number(input.breakdown.topupPerUsd),
+      cardFeePct: Number(input.breakdown.cardFeePct),
+    };
+    const invalid = validFxBreakdown(b);
+    if (invalid) return { error: invalid };
+    return { rate: effectiveFxRate(b), note: formatFxNote(b, input.note) };
+  }
+  const rate = Number(input.rate);
+  if (!(rate > 0)) return { error: "أدخل سعراً صحيحاً" };
+  return { rate, note: input.note?.trim() || null };
+}
+
+export type FxEditInput = {
+  id: string;
+  rate?: number;
+  breakdown?: FxBreakdown | null;
+  fromDate: string;
+  toDate?: string | null;
+  note?: string | null;
+};
+
+export type FxEditPreview = {
+  rate: number;
+  /** صفوف الصرف المستوردة التي سيتغيّر سعرها. */
+  changedRows: number;
+  usd: number;
+  /** فرق الدينار على صفحة الأرباح (موجب = تكلفة أعلى). */
+  diffIQD: number;
+};
+
+/**
+ * يجهّز تعديل فترة: الفترات بعد التعديل، وصفوف الصرف المستوردة في التواريخ
+ * القديمة والجديدة معاً، وما سيتغيّر فيها. السعر لكل يوم يُحدَّد بنفس قاعدة
+ * المزامنة (أحدث فترة تغطيه)، فتبقى الصفوف كما لو أُعيدت مزامنتها.
+ */
+async function planFxEdit(input: FxEditInput) {
+  const priced = priceFromInput(input);
+  if ("error" in priced) return { error: priced.error } as const;
+  const existing = await prisma.fxRate.findUnique({ where: { id: input.id } });
+  if (!existing) return { error: "السعر غير موجود" } as const;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fromDate)) return { error: "أدخل تاريخ البداية" } as const;
+  const from = dayStart(new Date(`${input.fromDate}T00:00:00.000Z`));
+  const to = input.toDate ? dayStart(new Date(`${input.toDate}T00:00:00.000Z`)) : null;
+  if (to && to < from) return { error: "تاريخ النهاية قبل البداية" } as const;
+
+  const others = await prisma.fxRate.findMany({ where: { id: { not: input.id } } });
+  const periods = [
+    ...others.map((p) => ({ id: p.id, rate: Number(p.rate), fromDate: dayStart(p.fromDate), toDate: p.toDate ? dayStart(p.toDate) : null })),
+    { id: input.id, rate: priced.rate, fromDate: from, toDate: to },
+  ];
+  const oldFrom = dayStart(existing.fromDate);
+  const oldTo = existing.toDate ? dayStart(existing.toDate) : null;
+  const lo = oldFrom < from ? oldFrom : from;
+  const hi = oldTo === null || to === null ? null : oldTo > to ? oldTo : to;
+  const rows = await prisma.adSpendDaily.findMany({
+    where: { date: { gte: lo, ...(hi ? { lte: hi } : {}) }, fxRate: { not: null } },
+    select: { id: true, date: true, amount: true, fxRate: true },
+  });
+  const plan = planFxRevaluation(periods, rows.map((r) => ({ id: r.id, date: r.date, amount: Number(r.amount), fxRate: r.fxRate === null ? null : Number(r.fxRate) })));
+  return { priced, from, to, plan } as const;
+}
+
+/** أثر التعديل قبل حفظه — لا يغيّر شيئاً. */
+export async function previewFxRateEdit(input: FxEditInput): Promise<{ success: true; preview: FxEditPreview } | { success: false; message: string }> {
+  await requireAdmin();
+  try {
+    const p = await planFxEdit(input);
+    if ("error" in p) return { success: false, message: p.error ?? "تعذّر الحساب" };
+    if (p.plan.uncoveredDays.length)
+      return { success: false, message: uncoveredMessage(p.plan.uncoveredDays) };
+    return { success: true, preview: { rate: p.priced.rate, changedRows: p.plan.changedRows, usd: p.plan.usd, diffIQD: p.plan.diffIQD } };
+  } catch (e) {
+    return { success: false, message: `تعذّر حساب الأثر: ${(e as Error).message}` };
+  }
+}
+
+function uncoveredMessage(days: string[]) {
+  const shown = days.slice(0, 3).join("، ");
+  return `لا يمكن الحفظ: صرف مستورد في ${days.length} يوم سيبقى بلا سعر (${shown}${days.length > 3 ? "…" : ""}). وسّع التواريخ أو أضف فترة تغطيها أولاً.`;
+}
+
+/**
+ * تعديل فترة سعر. صرف الإعلانات المستورد في تواريخها القديمة والجديدة يُعاد
+ * حسابه بالدينار فوراً، فتتطابق صفحة الأرباح مع السعر الجديد.
+ */
+export async function updateFxRate(input: FxEditInput): Promise<{ success: boolean; message: string; revaluedRows?: number }> {
+  await requireAdmin();
+  try {
+    const p = await planFxEdit(input);
+    if ("error" in p) return { success: false, message: p.error ?? "تعذّر الحفظ" };
+    if (p.plan.uncoveredDays.length) return { success: false, message: uncoveredMessage(p.plan.uncoveredDays) };
+    await prisma.$transaction(async (tx) => {
+      await tx.fxRate.update({
+        where: { id: input.id },
+        data: { rate: p.priced.rate, fromDate: p.from, toDate: p.to, note: p.priced.note },
+      });
+      for (const [rate, ids] of p.plan.updates) {
+        for (let i = 0; i < ids.length; i += 500) {
+          const chunk = ids.slice(i, i + 500);
+          await tx.$executeRaw`UPDATE "AdSpendDaily" SET "fxRate" = ${rate}, "amountIQD" = ROUND("amount" * ${rate}, 2) WHERE "id" = ANY(${chunk}::uuid[])`;
+        }
+      }
+    }, { timeout: 30000 });
+    revalidatePath("/admin/expenses");
+    revalidatePath("/admin/profit");
+    const n = p.plan.changedRows;
+    return {
+      success: true,
+      revaluedRows: n,
+      message: n
+        ? `حُفظ السعر وأُعيد حساب ${n} صف مستورد — انعكس على صفحة الأرباح.`
+        : "حُفظ السعر.",
+    };
+  } catch (e) {
+    return { success: false, message: `فشل حفظ التعديل: ${(e as Error).message}` };
   }
 }
 
