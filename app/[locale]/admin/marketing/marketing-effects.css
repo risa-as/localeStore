@@ -85,7 +85,10 @@
 }
 
 /* بطاقات بشريط علوي: الزوايا العليا قائمة والسفلى مستديرة — بـ CSS عادي حتى لا
-   تعتمد على توليد Tailwind لأصناف rounded-b-* */
-.mk-edge-lg { border-radius: 0 0 0.625rem 0.625rem; }
-.mk-edge-xl { border-radius: 0 0 0.75rem 0.75rem; }
-.mk-edge-2xl { border-radius: 0 0 1rem 1rem; }
+   تعتمد على توليد Tailwind لأصناف rounded-b-*.
+   الصنف مكرّر ثلاثاً لرفع الأولوية فوق قاعدة الإدارة العامة في globals.css
+   ([data-admin-rounded] :is(button, …) → 10px لكل الزوايا) التي كانت تقلب
+   أزرار التصفية بالحالة إلى زوايا مستديرة من الأعلى. */
+.mk-edge-lg.mk-edge-lg.mk-edge-lg { border-radius: 0 0 0.625rem 0.625rem; }
+.mk-edge-xl.mk-edge-xl.mk-edge-xl { border-radius: 0 0 0.75rem 0.75rem; }
+.mk-edge-2xl.mk-edge-2xl.mk-edge-2xl { border-radius: 0 0 1rem 1rem; }
