@@ -20,7 +20,9 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
+  Check,
 } from "lucide-react";
+import { MarketingEmpty, MarketingNotice, MarketingSection, SegButton, Segmented } from "./marketing-ui";
 
 export type AdsData = {
   ready: boolean;
@@ -194,57 +196,44 @@ export default function AdsPanel({ data }: { data: AdsData }) {
 
   if (!data.ready) {
     return (
-      <div className="rounded-xl border bg-card p-6 text-center space-y-2">
-        <Target className="w-8 h-8 mx-auto text-muted-foreground" />
-        <p className="font-semibold">اختر صفحة وحساباً إعلانياً أولاً</p>
-        <p className="text-sm text-muted-foreground">
-          من تبويب «الاتصال» اختر صفحة فيسبوك وحساباً إعلانياً لتفعيل الإعلانات.
-        </p>
-      </div>
+      <MarketingEmpty icon={<Target className="w-6 h-6" />} title="اختر صفحة وحساباً إعلانياً أولاً">
+        من تبويب «الاتصال» اختر صفحة فيسبوك وحساباً إعلانياً لتفعيل الإعلانات.
+      </MarketingEmpty>
     );
   }
 
   if (data.pagePosts.length === 0) {
     return (
-      <div className="rounded-xl border bg-card p-6 text-center space-y-2">
-        <Film className="w-8 h-8 mx-auto text-muted-foreground" />
-        <p className="font-semibold">لا توجد منشورات فيديو للإعلان</p>
-        <p className="text-sm text-muted-foreground">
-          انشر فيديو على فيسبوك من تبويب «النشر»، ثم أنشئ إعلاناً منه هنا.
-        </p>
-      </div>
+      <MarketingEmpty icon={<Film className="w-6 h-6" />} title="لا توجد منشورات فيديو للإعلان">
+        انشر فيديو على فيسبوك من تبويب «النشر»، ثم أنشئ إعلاناً منه هنا.
+      </MarketingEmpty>
     );
   }
 
   return (
     <div className="space-y-5 w-full">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
-        <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1">
-          <Target className="w-3.5 h-3.5" /> {data.adAccountName}
-        </span>
-        <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1">
-          صفحة: {data.pageName}
-        </span>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-lg bg-muted/50 px-3 py-2 min-w-0">
+          <p className="text-[11px] text-muted-foreground flex items-center gap-1 leading-none">
+            <Target className="w-3 h-3" /> الحساب الإعلاني
+          </p>
+          <p className="text-sm font-semibold mt-1 truncate">{data.adAccountName}</p>
+        </div>
+        <div className="rounded-lg bg-muted/50 px-3 py-2 min-w-0">
+          <p className="text-[11px] text-muted-foreground leading-none">صفحة فيسبوك</p>
+          <p className="text-sm font-semibold mt-1 truncate">{data.pageName}</p>
+        </div>
       </div>
 
       {/* ── هدف الحملة ── */}
       <Section icon={<Target className="w-4 h-4" />} title="هدف الحملة">
-        <div className="flex gap-1 flex-wrap">
+        <Segmented className="w-fit">
           {data.objectives.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              onClick={() => setObjective(o.key)}
-              className={`h-9 px-4 rounded-md border text-sm transition-colors ${
-                objective === o.key
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-muted"
-              }`}
-            >
+            <SegButton key={o.key} on={objective === o.key} onClick={() => setObjective(o.key)}>
               {o.label}
-            </button>
+            </SegButton>
           ))}
-        </div>
+        </Segmented>
         <p className="text-xs text-muted-foreground mt-1">
           {objective === "OUTCOME_SALES"
             ? "يحسّن Meta لعرض الإعلان لمن يُرجّح أن يشتري (عبر بكسل حسابك) — يحتاج زر ورابط الهبوط."
@@ -346,31 +335,14 @@ export default function AdsPanel({ data }: { data: AdsData }) {
 
       {/* ── إعداد الإعلان ── */}
       <Section icon={<Film className="w-4 h-4" />} title="إعداد الإعلان">
-        <div className="flex gap-1 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setUseExistingPost(true)}
-            className={`h-9 px-4 rounded-md border text-sm transition-colors ${
-              existingMode
-                ? "border-primary bg-primary/10 text-primary"
-                : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
+        <Segmented className="w-fit">
+          <SegButton on={existingMode} onClick={() => setUseExistingPost(true)}>
             استخدام منشور حالي
-          </button>
-          <button
-            type="button"
-            disabled={!canCreateAd}
-            onClick={() => canCreateAd && setUseExistingPost(false)}
-            className={`h-9 px-4 rounded-md border text-sm transition-colors ${
-              !existingMode
-                ? "border-primary bg-primary/10 text-primary"
-                : "text-muted-foreground hover:bg-muted"
-            } ${!canCreateAd ? "opacity-50 cursor-not-allowed" : ""}`}
-          >
+          </SegButton>
+          <SegButton on={!existingMode} disabled={!canCreateAd} onClick={() => canCreateAd && setUseExistingPost(false)}>
             إنشاء إعلان بزر ورابط
-          </button>
-        </div>
+          </SegButton>
+        </Segmented>
         {!canCreateAd && (
           <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
             <AlertTriangle className="w-3.5 h-3.5" />
@@ -478,7 +450,7 @@ export default function AdsPanel({ data }: { data: AdsData }) {
           </div>
           <div>
             <label className="text-xs text-muted-foreground">الجنس</label>
-            <div className="mt-1 flex gap-1">
+            <Segmented className="mt-1 flex-nowrap">
               {(
                 [
                   ["all", "الكل"],
@@ -486,20 +458,11 @@ export default function AdsPanel({ data }: { data: AdsData }) {
                   ["female", "إناث"],
                 ] as const
               ).map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setGender(k)}
-                  className={`flex-1 h-9 rounded-md border text-sm transition-colors ${
-                    gender === k
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "text-muted-foreground hover:bg-muted"
-                  }`}
-                >
+                <SegButton key={k} on={gender === k} onClick={() => setGender(k)} className="flex-1 h-7">
                   {lbl}
-                </button>
+                </SegButton>
               ))}
-            </div>
+            </Segmented>
           </div>
           <div>
             <label className="text-xs text-muted-foreground">العمر من</label>
@@ -564,10 +527,10 @@ export default function AdsPanel({ data }: { data: AdsData }) {
         )}
       </Section>
 
-      <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-3 text-xs text-amber-800 dark:text-amber-300">
+      <MarketingNotice tone="warn" icon={<AlertTriangle className="w-3.5 h-3.5" />}>
         يُنشأ الإعلان موقوفاً. لن يُصرف أي مبلغ حتى تراجعه في مدير إعلانات Meta
         وتتأكّد من الميزانية والاستهداف ثم تفعّله من هناك.
-      </div>
+      </MarketingNotice>
 
       <Button onClick={onLaunch} disabled={!canLaunch} className="w-full sm:w-auto">
         {pending ? (
@@ -583,8 +546,12 @@ export default function AdsPanel({ data }: { data: AdsData }) {
       {data.launches.length > 0 && (
         <div className="space-y-2 pt-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h3 className="text-sm font-semibold">
-              إعلانات الفيديو ({data.launches.length})
+            <h3 className="text-sm font-semibold flex items-center gap-2">
+              <span className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                <Rocket className="w-3.5 h-3.5" />
+              </span>
+              إعلانات الفيديو
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums">{data.launches.length}</span>
             </h3>
             <div className="flex items-center gap-2">
               <p className="text-xs text-muted-foreground">
@@ -618,7 +585,7 @@ export default function AdsPanel({ data }: { data: AdsData }) {
 
           {/* شريط الحذف الجماعي — يظهر فقط عند وجود تحديد */}
           {selectedLaunches.size > 0 && (
-            <div className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 flex items-center justify-between gap-2 flex-wrap">
+            <div className="rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 flex items-center justify-between gap-2 flex-wrap">
               <p className="text-xs text-red-700 dark:text-red-400">
                 سيُحذف السجل المحدد ({selectedLaunches.size}) من هذا السجل فقط —
                 الإعلان نفسه يبقى على Meta ويُدار من تبويب «الأداء».
@@ -667,10 +634,12 @@ export default function AdsPanel({ data }: { data: AdsData }) {
               return (
                 <div
                   key={l.id}
-                  className={`rounded-lg border bg-card p-3 border-s-4 flex flex-col gap-2 ${
-                    failed ? "border-s-red-500" : "border-s-green-500"
-                  } ${checked ? "border-primary/60 ring-1 ring-primary/30" : ""}`}
+                  className={`rounded-lg border bg-card overflow-hidden flex flex-col transition-all ${
+                    checked ? "border-primary/60 ring-1 ring-primary/30" : "hover:shadow-sm"
+                  }`}
                 >
+                  <div className={`h-1 ${failed ? "bg-red-500" : "bg-green-500"}`} />
+                  <div className="p-3 flex flex-col gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <input
                       type="checkbox"
@@ -687,16 +656,17 @@ export default function AdsPanel({ data }: { data: AdsData }) {
                       aria-label="تحديد سجل الإعلان للحذف الجماعي"
                     />
                     {failed ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400 px-2 py-0.5 text-xs">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400 px-2 py-0.5 text-[11px] leading-none">
                         <AlertTriangle className="w-3 h-3" /> فشل
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-green-300 dark:border-green-900 bg-green-50 dark:bg-green-950/30 text-green-700 dark:text-green-400 px-2 py-0.5 text-xs">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-green-300 dark:border-green-900 bg-green-50 dark:bg-green-950/30 text-green-700 dark:text-green-400 px-2 py-0.5 text-[11px] leading-none">
                         <CheckCircle2 className="w-3 h-3" /> أُنشئ موقوفاً
                       </span>
                     )}
-                    <span className="font-semibold text-sm">
-                      {fmtAdMoney(l.dailyBudget, l.currency)}/يوم
+                    <span className="text-sm">
+                      <span className="font-bold tabular-nums" dir="ltr">{fmtAdMoney(l.dailyBudget, l.currency)}</span>
+                      <span className="text-[11px] text-muted-foreground"> /يوم</span>
                     </span>
                     <span className="ms-auto text-xs text-muted-foreground">
                       {new Date(l.createdAt).toLocaleDateString("ar-IQ")}
@@ -714,8 +684,9 @@ export default function AdsPanel({ data }: { data: AdsData }) {
                     </a>
                   )}
                   {l.error && (
-                    <p className="text-xs text-red-600 leading-snug">{l.error}</p>
+                    <p className="text-xs text-red-600 leading-snug rounded-md bg-red-50 dark:bg-red-950/30 px-2 py-1.5">{l.error}</p>
                   )}
+                  </div>
                 </div>
               );
             })}
@@ -758,13 +729,9 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border bg-card p-4 space-y-2">
-      <h3 className="text-sm font-semibold flex items-center gap-1.5">
-        {icon}
-        {title}
-      </h3>
+    <MarketingSection icon={icon} title={title}>
       {children}
-    </div>
+    </MarketingSection>
   );
 }
 
@@ -781,12 +748,20 @@ function PlaceToggle({
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-md border px-3 h-9 text-sm transition-colors ${
+      aria-pressed={active}
+      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 h-9 text-sm transition-all ${
         active
-          ? "border-primary bg-primary/10 text-primary"
-          : "text-muted-foreground hover:bg-muted"
+          ? "border-primary/60 bg-primary/5 text-foreground ring-1 ring-primary/30"
+          : "text-muted-foreground hover:bg-muted/50 hover:border-foreground/20"
       }`}
     >
+      <span
+        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 ${
+          active ? "bg-primary text-primary-foreground" : "border"
+        }`}
+      >
+        {active && <Check className="w-3 h-3" />}
+      </span>
       {label}
     </button>
   );

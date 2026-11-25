@@ -31,6 +31,9 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Check,
+  FileText,
+  ImageOff,
 } from "lucide-react";
 
 export type Feed = {
@@ -186,40 +189,32 @@ export default function PublishPanel({
   return (
     <div className="space-y-6">
       {/* الحالة */}
-      <div className="flex flex-wrap gap-2 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <Chip
           on={feed.ready.facebook}
-          label={
-            feed.selected.pageName
-              ? `فيسبوك: ${feed.selected.pageName}`
-              : "لا صفحة"
-          }
+          title="صفحة فيسبوك"
+          label={feed.selected.pageName || "لا صفحة"}
           icon={<Facebook className="w-3.5 h-3.5" />}
         />
         <Chip
           on={feed.ready.instagram}
-          label={
-            feed.selected.igUsername
-              ? `إنستغرام: @${feed.selected.igUsername}`
-              : "لا إنستغرام"
-          }
+          title="إنستغرام"
+          label={feed.selected.igUsername ? `@${feed.selected.igUsername}` : "لا إنستغرام"}
           icon={<Instagram className="w-3.5 h-3.5" />}
         />
         <Chip
           on={feed.ready.ads}
-          label={
-            feed.selected.adAccountName
-              ? `إعلانات: ${feed.selected.adAccountName}`
-              : "لا حساب إعلاني"
-          }
+          title="الحساب الإعلاني"
+          label={feed.selected.adAccountName || "لا حساب إعلاني"}
           icon={<Megaphone className="w-3.5 h-3.5" />}
         />
       </div>
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* المؤلّف */}
-      <div className="min-w-0 rounded-xl border bg-card p-4 space-y-4">
-        <h3 className="font-semibold text-sm">منشور جديد</h3>
+      <div className="min-w-0 rounded-xl border bg-card overflow-hidden p-4 space-y-4">
+        <div className="-mx-4 -mt-4 h-1 bg-primary/70" />
+        <CardTitle icon={<Send className="w-4 h-4" />} title="منشور جديد" description="انشر على فيسبوك وإنستغرام معاً" />
 
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
@@ -434,9 +429,10 @@ export default function PublishPanel({
       </div>
 
       {/* المنشورات */}
-      <div className="min-w-0 space-y-3 rounded-[10px] border bg-card p-4">
+      <div className="min-w-0 space-y-3 rounded-xl border bg-card overflow-hidden p-4">
+        <div className="-mx-4 -mt-4 h-1 bg-primary/70" />
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="font-semibold text-sm">المنشورات ({feed.posts.length})</h3>
+          <CardTitle icon={<FileText className="w-4 h-4" />} title="المنشورات" count={feed.posts.length} />
           {feed.posts.length > 0 && (
             <div className="flex items-center gap-2">
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
@@ -465,7 +461,7 @@ export default function PublishPanel({
 
         {/* شريط الحذف الجماعي — يظهر فقط عند وجود تحديد */}
         {selected.size > 0 && (
-          <div className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 flex items-center justify-between gap-2 flex-wrap">
+          <div className="rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 flex items-center justify-between gap-2 flex-wrap">
             <p className="text-xs text-red-700 dark:text-red-400">
               سيُحذف السجل المحدد ({selected.size}) من لوحة النشر فقط — المنشورات
               تبقى على فيسبوك/إنستغرام.
@@ -508,7 +504,12 @@ export default function PublishPanel({
         )}
 
         {feed.posts.length === 0 ? (
-          <p className="text-sm text-muted-foreground">لا توجد منشورات بعد.</p>
+          <div className="rounded-lg border border-dashed px-4 py-8 text-center space-y-2">
+            <span className="w-10 h-10 mx-auto rounded-full bg-muted text-muted-foreground flex items-center justify-center">
+              <FileText className="w-5 h-5" />
+            </span>
+            <p className="text-sm text-muted-foreground">لا توجد منشورات بعد — أنشئ أول منشور من النموذج.</p>
+          </div>
         ) : (
           <>
             {visiblePosts.map((post) => (
@@ -607,26 +608,65 @@ function UploadSpinner({ pct }: { pct: number }) {
   );
 }
 
+/** خانة حالة الربط (فيسبوك/إنستغرام/الحساب الإعلاني) — شريط أخضر عند الجاهزية. */
 function Chip({
   on,
+  title,
   label,
   icon,
 }: {
   on: boolean;
+  title: string;
   label: string;
   icon: React.ReactNode;
 }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
-        on
-          ? "border-green-300 text-green-700 bg-green-50 dark:bg-green-950/30 dark:text-green-400"
-          : "border-border text-muted-foreground"
-      }`}
-    >
-      {icon}
-      {label}
-    </span>
+    <div className="rounded-lg border bg-card overflow-hidden min-w-0">
+      <div className={`h-0.5 ${on ? "bg-green-500" : "bg-muted-foreground/25"}`} />
+      <div className="px-3 py-2 flex items-center gap-2.5">
+        <span
+          className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+            on ? "bg-green-50 dark:bg-green-950/40 text-green-700 dark:text-green-400" : "bg-muted text-muted-foreground"
+          }`}
+        >
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <p className="text-[11px] text-muted-foreground leading-none">{title}</p>
+          <p className={`text-sm font-semibold mt-1 truncate ${on ? "" : "text-muted-foreground"}`}><bdi>{label}</bdi></p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** عنوان بطاقة: أيقونة في مربع ملوّن + عنوان + وصف أو عدد. */
+function CardTitle({
+  icon,
+  title,
+  description,
+  count,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  description?: string;
+  count?: number;
+}) {
+  return (
+    <div className="flex items-center gap-2.5 min-w-0">
+      <span className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold leading-tight flex items-center gap-2">
+          {title}
+          {count !== undefined && (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums">{count}</span>
+          )}
+        </h3>
+        {description && <p className="text-[11px] text-muted-foreground mt-0.5">{description}</p>}
+      </div>
+    </div>
   );
 }
 
@@ -648,13 +688,21 @@ function PlatformToggle({
       type="button"
       disabled={disabled}
       onClick={onClick}
+      aria-pressed={active}
       title={disabled ? "غير متاح — اربط الأصل أولاً" : undefined}
-      className={`inline-flex items-center gap-1.5 rounded-md border px-3 h-9 text-sm transition-colors ${
+      className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 h-9 text-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
         active
-          ? "border-primary bg-primary/10 text-primary"
-          : "text-muted-foreground hover:bg-muted disabled:opacity-40"
+          ? "border-primary/60 bg-primary/5 text-foreground ring-1 ring-primary/30"
+          : "text-muted-foreground hover:bg-muted/50 hover:border-foreground/20"
       }`}
     >
+      <span
+        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 ${
+          active ? "bg-primary text-primary-foreground" : "border"
+        }`}
+      >
+        {active && <Check className="w-3 h-3" />}
+      </span>
       {icon}
       {label}
     </button>
@@ -694,24 +742,24 @@ function PostRow({
   // كهرماني جزئي أو معالجة / رمادي مسودة).
   const failed = post.status === "failed";
   const partial = post.status === "partial" || post.status === "pending_ig";
-  const edge = failed
-    ? "border-s-red-500"
+  const stripe = failed
+    ? "bg-red-500"
     : partial
-      ? "border-s-amber-500"
+      ? "bg-amber-500"
       : post.status === "published"
-        ? "border-s-green-500"
-        : "border-s-muted-foreground/40";
+        ? "bg-green-500"
+        : "bg-muted-foreground/25";
   const hasAnyLaunch = post.launches.length > 0;
   const primaryLaunch = post.launches[0];
   const moreLaunches = post.launches.length - 1;
   return (
     <div
-      className={`rounded-lg border bg-card border-s-4 p-3 flex gap-3 transition-all hover:shadow-sm ${
-        edge
-      } ${
-        checked ? "border-primary/60 ring-1 ring-primary/30" : ""
+      className={`rounded-lg border bg-card overflow-hidden transition-all ${
+        checked ? "border-primary/60 ring-1 ring-primary/30" : "hover:shadow-sm"
       }`}
     >
+      <div className={`h-1 ${stripe}`} />
+      <div className="p-3 flex gap-3">
       <input
         type="checkbox"
         className="w-4 h-4 accent-primary shrink-0 mt-1 cursor-pointer"
@@ -722,20 +770,22 @@ function PostRow({
       {isVideo ? (
         <video
           src={post.videoUrls[0]}
-          className="w-14 h-14 rounded object-cover border shrink-0 bg-black"
+          className="w-16 h-16 rounded-lg object-cover border shrink-0 bg-black"
           muted
         />
       ) : post.imageUrls[0] ? (
         <Image
           src={post.imageUrls[0]}
           alt=""
-          width={56}
-          height={56}
-          className="w-14 h-14 rounded object-cover border shrink-0"
+          width={64}
+          height={64}
+          className="w-16 h-16 rounded-lg object-cover border shrink-0"
           unoptimized
         />
       ) : (
-        <div className="w-14 h-14 rounded bg-muted shrink-0" />
+        <div className="w-16 h-16 rounded-lg bg-muted text-muted-foreground flex items-center justify-center shrink-0">
+          <ImageOff className="w-5 h-5" />
+        </div>
       )}
 
       <div className="flex-1 min-w-0 space-y-1.5">
@@ -796,7 +846,7 @@ function PostRow({
           )}
         </div>
         {post.error && (
-          <p className="text-xs text-red-600 line-clamp-2">{post.error}</p>
+          <p className="text-xs text-red-600 line-clamp-2 rounded-md bg-red-50 dark:bg-red-950/30 px-2 py-1.5">{post.error}</p>
         )}
         {post.needsIgFinish && !post.error && (
           <p className="text-xs text-blue-600">
@@ -871,6 +921,7 @@ function PostRow({
           <Trash2 className="w-3.5 h-3.5" />
         </Button>
       </div>
+      </div>
     </div>
   );
 }
@@ -916,16 +967,15 @@ function BoostDialog({
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-xl border w-full max-w-md p-5 space-y-4"
+        className="bg-card rounded-xl border w-full max-w-md overflow-hidden p-5 space-y-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
         dir="rtl"
       >
+        <div className="-mx-5 -mt-5 h-1 bg-primary/70" />
         <div className="flex items-center justify-between">
-          <h3 className="font-bold flex items-center gap-2">
-            <Rocket className="w-5 h-5 text-primary" /> إطلاق إعلان
-          </h3>
-          <button onClick={onClose} aria-label="إغلاق">
-            <X className="w-5 h-5" />
+          <CardTitle icon={<Rocket className="w-4 h-4" />} title="إطلاق إعلان" description="يُنشأ موقوفاً وتفعّله من مدير الإعلانات" />
+          <button onClick={onClose} aria-label="إغلاق" className="w-8 h-8 rounded-md flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground">
+            <X className="w-4 h-4" />
           </button>
         </div>
 
