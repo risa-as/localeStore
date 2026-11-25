@@ -39,6 +39,8 @@ import {
   Package,
   ShoppingCart,
   ExternalLink,
+  CalendarRange,
+  Filter,
 } from "lucide-react";
 
 function curLabel(code: string | null) {
@@ -98,25 +100,25 @@ const HEALTH_BUCKETS: {
     key: "active",
     label: "نشطة الآن",
     dot: "bg-green-500",
-    on: "border-green-300 dark:border-green-900 bg-green-50 dark:bg-green-950/30 text-green-700 dark:text-green-400",
+    on: "border-green-400 dark:border-green-800 bg-green-50 dark:bg-green-950/30 ring-1 ring-green-400/40",
   },
   {
     key: "attention",
     label: "بحاجة متابعة",
     dot: "bg-amber-500",
-    on: "border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-500",
+    on: "border-amber-400 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 ring-1 ring-amber-400/40",
   },
   {
     key: "rejected",
     label: "مرفوضة",
     dot: "bg-red-500",
-    on: "border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400",
+    on: "border-red-400 dark:border-red-800 bg-red-50 dark:bg-red-950/30 ring-1 ring-red-400/40",
   },
   {
     key: "paused",
     label: "موقوفة",
     dot: "bg-muted-foreground/50",
-    on: "border-border bg-muted text-foreground",
+    on: "border-muted-foreground/40 bg-muted ring-1 ring-muted-foreground/20",
   },
 ];
 
@@ -354,120 +356,129 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
 
   return (
     <div className="space-y-5">
-      {/* ── شريط الفلاتر ── */}
-      <div className="rounded-xl border bg-card p-4 space-y-3">
-        {/* مؤشر الجلب — نوع العرض («النشطة الآن») وُحّد في شريط «حالة الإعلانات» أدناه */}
-        <div className="flex items-center justify-end">
-          {pending && (
-            <span className="text-xs text-muted-foreground flex items-center gap-1">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> جارٍ الجلب…
-            </span>
-          )}
-        </div>
-
-        {/* الفترة */}
-        <div className="flex gap-1 flex-wrap">
-          {DATE_PRESETS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => {
-                setCustom(false);
-                setPreset(p.key);
-              }}
-              className={`h-8 px-3 rounded-md border text-xs transition-colors ${
-                !custom && preset === p.key
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-muted"
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => setCustom(true)}
-            className={`h-8 px-3 rounded-md border text-xs transition-colors ${
-              custom
-                ? "border-primary bg-primary/10 text-primary"
-                : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            نطاق مخصّص
-          </button>
-        </div>
-        {custom && (
-          <div className="flex items-end gap-2 flex-wrap">
-            <div>
-              <label className="text-xs text-muted-foreground">من</label>
-              <Input
-                type="date"
-                value={since}
-                onChange={(e) => setSince(e.target.value)}
-                className="mt-1 h-8 w-40"
-              />
-            </div>
-            <div>
-              <label className="text-xs text-muted-foreground">إلى</label>
-              <Input
-                type="date"
-                value={until}
-                onChange={(e) => setUntil(e.target.value)}
-                className="mt-1 h-8 w-40"
-              />
-            </div>
-            {(!since || !until) && (
-              <span className="text-xs text-muted-foreground pb-2">
-                اختر الطرفين لعرض النتائج
+      {/* ── شريط الفلاتر: الفترة ثم الحالة ── */}
+      <div className="rounded-xl border bg-card overflow-hidden">
+        <div className="h-1 bg-primary/70" />
+        <div className="p-4 space-y-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+              <CalendarRange className="w-3.5 h-3.5" /> الفترة
+            </p>
+            {pending && (
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> جارٍ الجلب…
               </span>
             )}
           </div>
-        )}
+          {/* أزرار الفترة كمفتاح مقسّم */}
+          <div className="flex flex-wrap gap-1 rounded-lg bg-muted/60 p-1">
+            {DATE_PRESETS.map((p) => (
+              <PeriodButton
+                key={p.key}
+                on={!custom && preset === p.key}
+                onClick={() => {
+                  setCustom(false);
+                  setPreset(p.key);
+                }}
+              >
+                {p.label}
+              </PeriodButton>
+            ))}
+            <PeriodButton on={custom} onClick={() => setCustom(true)}>
+              نطاق مخصّص
+            </PeriodButton>
+          </div>
+          {custom && (
+            <div className="flex items-end gap-2 flex-wrap rounded-lg border border-dashed p-3">
+              <div>
+                <label className="text-[11px] text-muted-foreground">من</label>
+                <Input
+                  type="date"
+                  value={since}
+                  onChange={(e) => setSince(e.target.value)}
+                  className="mt-1 h-8 w-40"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-muted-foreground">إلى</label>
+                <Input
+                  type="date"
+                  value={until}
+                  onChange={(e) => setUntil(e.target.value)}
+                  className="mt-1 h-8 w-40"
+                />
+              </div>
+              {(!since || !until) && (
+                <span className="text-xs text-muted-foreground pb-2">
+                  اختر الطرفين لعرض النتائج
+                </span>
+              )}
+            </div>
+          )}
 
-        {/* تصفية سريعة بحالة الإعلان — الفئات بأعدادها الحية */}
-        {data?.ok && bucketCounts.all > 0 && (
-          <div className="border-t pt-3 flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs text-muted-foreground ms-1">
-              حالة الإعلانات:
-            </span>
-            <HealthChip
-              label="الكل"
-              count={bucketCounts.all}
-              dot="bg-primary"
-              onCls="border-primary bg-primary/10 text-primary"
-              on={healthFilter === "all" && !activeOnly}
-              onClick={() => {
-                setHealthFilter("all");
-                if (activeOnly) setActiveOnly(false); // إلغاء جلب «النشطة فقط» من Meta
-              }}
-            />
-            {HEALTH_BUCKETS.map((b) => {
-              const isLive = b.key === "active";
-              return (
+          {/* تصفية سريعة بحالة الإعلان — خانات بأعدادها الحية */}
+          {data?.ok && bucketCounts.all > 0 && (
+            <div className="border-t pt-4 space-y-2">
+              <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                <Filter className="w-3.5 h-3.5" /> حالة الإعلانات
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                 <HealthChip
-                  key={b.key}
-                  label={b.label}
-                  count={bucketCounts[b.key]}
-                  dot={b.dot}
-                  onCls={b.on}
-                  on={isLive ? activeOnly : healthFilter === b.key}
+                  label="الكل"
+                  count={bucketCounts.all}
+                  dot="bg-primary"
+                  onCls="border-primary/60 bg-primary/5 ring-1 ring-primary/30"
+                  on={healthFilter === "all" && !activeOnly}
                   onClick={() => {
-                    if (isLive) {
-                      // توحيد: «نشطة الآن» هنا = الجلب الحي للنشطة من Meta +
-                      // التصفية المحلية معاً (بدل الزر المكرر الذي كان أعلاه).
-                      const next = !activeOnly;
-                      setActiveOnly(next);
-                      setHealthFilter(next ? "active" : "all");
-                    } else {
-                      setHealthFilter(b.key);
-                    }
+                    setHealthFilter("all");
+                    if (activeOnly) setActiveOnly(false); // إلغاء جلب «النشطة فقط» من Meta
                   }}
                 />
-              );
-            })}
-          </div>
-        )}
+                {HEALTH_BUCKETS.map((b) => {
+                  const isLive = b.key === "active";
+                  return (
+                    <HealthChip
+                      key={b.key}
+                      label={b.label}
+                      count={bucketCounts[b.key]}
+                      dot={b.dot}
+                      onCls={b.on}
+                      on={isLive ? activeOnly : healthFilter === b.key}
+                      onClick={() => {
+                        if (isLive) {
+                          // توحيد: «نشطة الآن» هنا = الجلب الحي للنشطة من Meta +
+                          // التصفية المحلية معاً (بدل الزر المكرر الذي كان أعلاه).
+                          const next = !activeOnly;
+                          setActiveOnly(next);
+                          setHealthFilter(next ? "active" : "all");
+                        } else {
+                          setHealthFilter(b.key);
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* أول تحميل: هيكل البطاقات بدل صفحة فارغة */}
+      {!data && pending && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-hidden>
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="rounded-xl border bg-card overflow-hidden">
+              <div className="h-1 bg-muted" />
+              <div className="p-3.5 space-y-2 animate-pulse">
+                <div className="h-3 w-20 rounded bg-muted" />
+                <div className="h-6 w-24 rounded bg-muted" />
+                <div className="h-2.5 w-16 rounded bg-muted" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* ── الإجمالي ── */}
       {data?.ok && totals && (
@@ -507,13 +518,21 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
 
       {/* ── الحالات ── */}
       {data && !data.ok && (
-        <div className="rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/30 p-4 text-sm text-red-700 dark:text-red-400 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4" /> {data.message}
+        <div className="rounded-xl border border-red-300 dark:border-red-900 bg-card overflow-hidden">
+          <div className="h-1 bg-red-500" />
+          <div className="p-4 text-sm text-red-700 dark:text-red-400 flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-full bg-red-50 dark:bg-red-950/40 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4" />
+            </span>
+            {data.message}
+          </div>
         </div>
       )}
       {data?.ok && data.accounts.length === 0 && (
-        <div className="rounded-xl border bg-card p-6 text-center space-y-2">
-          <BarChart3 className="w-8 h-8 mx-auto text-muted-foreground" />
+        <div className="rounded-xl border border-dashed bg-card px-6 py-10 text-center space-y-2">
+          <span className="w-12 h-12 mx-auto rounded-full bg-muted flex items-center justify-center">
+            <BarChart3 className="w-6 h-6 text-muted-foreground" />
+          </span>
           <p className="font-semibold">
             {activeOnly
               ? "لا توجد حسابات فيها إعلانات نشطة حالياً"
@@ -528,8 +547,10 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
       {/* ── الحسابات — حسابان في الصف، وثلاثة على الشاشات الأوسع (بطاقات متساوية
           الارتفاع داخل الصف) ── */}
       {data?.ok && visibleAccounts.length === 0 && bucketCounts.all > 0 && (
-        <div className="rounded-xl border bg-card p-6 text-center space-y-2">
-          <BarChart3 className="w-8 h-8 mx-auto text-muted-foreground" />
+        <div className="rounded-xl border border-dashed bg-card px-6 py-10 text-center space-y-2">
+          <span className="w-12 h-12 mx-auto rounded-full bg-muted flex items-center justify-center">
+            <BarChart3 className="w-6 h-6 text-muted-foreground" />
+          </span>
           <p className="font-semibold">لا إعلانات في هذا التصنيف</p>
           <p className="text-sm text-muted-foreground">
             جرّب تصنيفاً آخر أو وسّع الفترة الزمنية.
@@ -594,7 +615,7 @@ function StatCard({
   );
 }
 
-/** شريحة تصفية بحالة الإعلان — نقطة ملونة + اسم + عدد حي. */
+/** خانة تصفية بحالة الإعلان — شريط ملوّن وعدد كبير، كبطاقات الملخص. */
 function HealthChip({
   label,
   count,
@@ -614,20 +635,45 @@ function HealthChip({
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium transition-colors ${
-        on ? onCls : "text-muted-foreground hover:bg-muted"
+      aria-pressed={on}
+      className={`rounded-lg border overflow-hidden text-start transition-all ${
+        on ? onCls : "bg-card hover:bg-muted/50 hover:border-foreground/20"
+      } ${count === 0 && !on ? "opacity-60" : ""}`}
+    >
+      <div className={`h-0.5 ${dot}`} />
+      <div className="px-3 py-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium flex items-center gap-1.5 min-w-0">
+          <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
+          <span className="truncate">{label}</span>
+        </span>
+        <span className="text-lg font-bold tabular-nums leading-none">{num(count)}</span>
+      </div>
+    </button>
+  );
+}
+
+/** زر فترة داخل المفتاح المقسّم — المختار يبرز كبطاقة فوق الخلفية. */
+function PeriodButton({
+  on,
+  onClick,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={`h-8 px-3 rounded-md text-xs font-medium transition-all ${
+        on
+          ? "bg-background text-foreground shadow-sm ring-1 ring-border"
+          : "text-muted-foreground hover:text-foreground hover:bg-background/60"
       }`}
     >
-      <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
-      {label}
-      <span
-        className={`rounded-full px-1.5 text-[10px] leading-4 ${
-          on ? "bg-background/70" : "bg-muted"
-        }`}
-        dir="ltr"
-      >
-        {count}
-      </span>
+      {children}
     </button>
   );
 }
