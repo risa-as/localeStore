@@ -914,7 +914,7 @@ function CampaignCard({
         />
         <Line label="النتيجة" value={result} />
         {camp.homeOrders !== undefined && (
-          <HomeOrdersLine orders={camp.homeOrders} purchases={camp.purchase.count} />
+          <HomeOrdersLine orders={camp.homeOrders} />
         )}
         <Line label="ظهور" value={num(camp.impressions)} />
       </div>
@@ -1180,44 +1180,18 @@ function AdMiniCard({
   );
 }
 
-/**
- * الطلبات الفعلية في «الرئيسية» لمنتج الحملة مقابل عمليات الشراء في Meta — فرق
- * كبير يعني أن Meta تعدّ أكثر مما وصل فعلاً (أو أن الطلبات نُقلت من الرئيسية).
- */
-function HomeOrdersLine({ orders, purchases }: { orders: number; purchases: number }) {
-  const diff = orders - purchases;
-  const note =
-    purchases === 0
-      ? null
-      : diff === 0
-        ? "مطابق لـ Meta"
-        : diff > 0
-          ? `+${num(diff)} عن Meta`
-          : `${num(diff)} عن Meta`;
+/** طلبات منتج الحملة الموجودة في تبويب «الرئيسية» — بجانب عمليات الشراء في Meta. */
+function HomeOrdersLine({ orders }: { orders: number }) {
   return (
     <div
       className="flex items-center justify-between gap-2"
-      title="طلبات المنتج الموجودة الآن في تبويب «الرئيسية» بصفحة الطلبات والمُنشأة في نفس الفترة، مقابل عمليات الشراء التي سجّلتها Meta. الطلبات التي نُقلت من الرئيسية لا تُعدّ."
+      title="طلبات المنتج الموجودة الآن في تبويب «الرئيسية» بصفحة الطلبات والمُنشأة في نفس الفترة المختارة. الطلبات التي نُقلت من الرئيسية (محاسب، معلق…) لا تُعدّ."
     >
       <span className="text-xs text-muted-foreground flex items-center gap-1">
         <ShoppingCart className="w-3 h-3 shrink-0" />
         طلبات فعلية (الرئيسية)
       </span>
-      <span className="flex items-center gap-1.5" dir="ltr">
-        {note && (
-          <span
-            className={`rounded-full border px-1.5 py-0.5 text-[10px] leading-none ${
-              diff >= 0
-                ? "border-green-300 dark:border-green-900 text-green-700 dark:text-green-400"
-                : "border-amber-300 dark:border-amber-900 text-amber-700 dark:text-amber-500"
-            }`}
-            dir="rtl"
-          >
-            {note}
-          </span>
-        )}
-        <span className="font-bold text-sm">{num(orders)}</span>
-      </span>
+      <span className="font-bold text-sm" dir="ltr">{num(orders)} طلب</span>
     </div>
   );
 }
