@@ -190,7 +190,7 @@ export default function PublishPanel({
     <div className="space-y-6">
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* المؤلّف */}
-      <div className="min-w-0 rounded-b-xl border bg-card p-4 space-y-4">
+      <div className="min-w-0 mk-edge-xl border bg-card p-4 space-y-4">
         <div className="h-1 bg-primary/70" style={{ margin: "-17px -17px 0" }} />
         <CardTitle icon={<Send className="w-4 h-4" />} title="منشور جديد" description="انشر على فيسبوك وإنستغرام معاً" />
 
@@ -407,7 +407,7 @@ export default function PublishPanel({
       </div>
 
       {/* المنشورات */}
-      <div className="min-w-0 space-y-3 rounded-b-xl border bg-card p-4">
+      <div className="min-w-0 space-y-3 mk-edge-xl border bg-card p-4">
         <div className="h-1 bg-primary/70" style={{ margin: "-17px -17px 0" }} />
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <CardTitle icon={<FileText className="w-4 h-4" />} title="المنشورات" count={feed.posts.length} />
@@ -700,7 +700,7 @@ function PostRow({
   const moreLaunches = post.launches.length - 1;
   return (
     <div
-      className={`rounded-b-lg border bg-card transition-all ${
+      className={`mk-edge-lg border bg-card transition-all ${
         checked ? "border-primary/60 ring-1 ring-primary/30" : "hover:shadow-sm"
       }`}
     >
@@ -913,7 +913,7 @@ function BoostDialog({
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-b-xl border w-full max-w-md p-5 space-y-4 shadow-xl"
+        className="bg-card mk-edge-xl border w-full max-w-md p-5 space-y-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
         dir="rtl"
       >

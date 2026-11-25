@@ -83,3 +83,9 @@
     animation: none;
   }
 }
+
+/* بطاقات بشريط علوي: الزوايا العليا قائمة والسفلى مستديرة — بـ CSS عادي حتى لا
+   تعتمد على توليد Tailwind لأصناف rounded-b-* */
+.mk-edge-lg { border-radius: 0 0 0.625rem 0.625rem; }
+.mk-edge-xl { border-radius: 0 0 0.75rem 0.75rem; }
+.mk-edge-2xl { border-radius: 0 0 1rem 1rem; }

@@ -1,5 +1,7 @@
 "use client";
 
+import "./marketing-effects.css";
+
 /**
  * عناصر مشتركة لتبويبات صفحة التسويق — نفس لغة بطاقات «الأداء»:
  * شريط علوي ملوّن، مفاتيح مقسّمة، وحالات فارغة بأيقونة في دائرة.
@@ -28,7 +30,7 @@ export function MarketingSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-b-xl border bg-card">
+    <div className="mk-edge-xl border bg-card">
       <div className={`h-1 ${stripe}`} style={STRIPE_EDGE} />
       <div className="p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">

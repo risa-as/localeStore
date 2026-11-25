@@ -621,7 +621,7 @@ export default function AdsPanel({ data }: { data: AdsData }) {
               return (
                 <div
                   key={l.id}
-                  className={`rounded-b-lg border bg-card flex flex-col transition-all ${
+                  className={`mk-edge-lg border bg-card flex flex-col transition-all ${
                     checked ? "border-primary/60 ring-1 ring-primary/30" : "hover:shadow-sm"
                   }`}
                 >

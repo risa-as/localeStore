@@ -1,5 +1,6 @@
 "use client";
 
+import "./marketing-effects.css";
 import { useEffect, useRef, useState, useTransition } from "react";
 // useState is used for the one-time "now" snapshot in Connected.
 import { usePathname, useRouter } from "next/navigation";
@@ -163,7 +164,7 @@ export default function MarketingClient({
         <NotConnected pending={pending} />
       ) : (
         <>
-          <section aria-label="الحسابات المختارة للتسويق" className="rounded-b-xl border bg-card p-4">
+          <section aria-label="الحسابات المختارة للتسويق" className="mk-edge-xl border bg-card p-4">
             <div className="mb-3 h-1 bg-primary/70" style={{ margin: "-17px -17px 12px" }} />
             <div className="mb-3 flex items-center justify-between gap-3">
               <p className="text-xs font-semibold text-muted-foreground">النشر والإعلانات باستخدام</p>
