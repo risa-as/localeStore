@@ -22,7 +22,7 @@ import {
   ChevronUp,
   Check,
 } from "lucide-react";
-import { MarketingEmpty, MarketingNotice, MarketingSection, SegButton, Segmented } from "./marketing-ui";
+import { MarketingEmpty, MarketingNotice, MarketingSection, SegButton, Segmented, STRIPE_EDGE } from "./marketing-ui";
 
 export type AdsData = {
   ready: boolean;
@@ -621,11 +621,11 @@ export default function AdsPanel({ data }: { data: AdsData }) {
               return (
                 <div
                   key={l.id}
-                  className={`rounded-b-lg border bg-card overflow-hidden flex flex-col transition-all ${
+                  className={`rounded-b-lg border bg-card flex flex-col transition-all ${
                     checked ? "border-primary/60 ring-1 ring-primary/30" : "hover:shadow-sm"
                   }`}
                 >
-                  <div className={`h-1 ${failed ? "bg-red-500" : "bg-green-500"}`} />
+                  <div className={`h-1 ${failed ? "bg-red-500" : "bg-green-500"}`} style={STRIPE_EDGE} />
                   <div className="p-3 flex flex-col gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <input

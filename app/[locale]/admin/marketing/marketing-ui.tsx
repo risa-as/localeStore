@@ -5,6 +5,12 @@
  * شريط علوي ملوّن، مفاتيح مقسّمة، وحالات فارغة بأيقونة في دائرة.
  */
 
+/**
+ * الشريط العلوي يغطّي إطار البطاقة (هامش ‎-1px) فيصبح هو الحافة العليا نفسها —
+ * مستقيماً من الطرف إلى الطرف بلا خطوط الإطار الجانبية حوله.
+ */
+export const STRIPE_EDGE = { margin: "-1px -1px 0" } as const;
+
 /** بطاقة قسم بشريط علوي وعنوان بأيقونة داخل مربع ملوّن. */
 export function MarketingSection({
   icon,
@@ -22,8 +28,8 @@ export function MarketingSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-b-xl border bg-card overflow-hidden">
-      <div className={`h-1 ${stripe}`} />
+    <div className="rounded-b-xl border bg-card">
+      <div className={`h-1 ${stripe}`} style={STRIPE_EDGE} />
       <div className="p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

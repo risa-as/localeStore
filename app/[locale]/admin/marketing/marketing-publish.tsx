@@ -17,6 +17,7 @@ import {
 } from "@/lib/actions/social.actions";
 import { UploadButton } from "@/lib/uploadthing";
 import "./marketing-effects.css";
+import { STRIPE_EDGE } from "./marketing-ui";
 import {
   Facebook,
   Instagram,
@@ -189,8 +190,8 @@ export default function PublishPanel({
     <div className="space-y-6">
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* المؤلّف */}
-      <div className="min-w-0 rounded-b-xl border bg-card overflow-hidden p-4 space-y-4">
-        <div className="-mx-4 -mt-4 h-1 bg-primary/70" />
+      <div className="min-w-0 rounded-b-xl border bg-card p-4 space-y-4">
+        <div className="h-1 bg-primary/70" style={{ margin: "-17px -17px 0" }} />
         <CardTitle icon={<Send className="w-4 h-4" />} title="منشور جديد" description="انشر على فيسبوك وإنستغرام معاً" />
 
         <div className="grid sm:grid-cols-2 gap-3">
@@ -406,8 +407,8 @@ export default function PublishPanel({
       </div>
 
       {/* المنشورات */}
-      <div className="min-w-0 space-y-3 rounded-b-xl border bg-card overflow-hidden p-4">
-        <div className="-mx-4 -mt-4 h-1 bg-primary/70" />
+      <div className="min-w-0 space-y-3 rounded-b-xl border bg-card p-4">
+        <div className="h-1 bg-primary/70" style={{ margin: "-17px -17px 0" }} />
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <CardTitle icon={<FileText className="w-4 h-4" />} title="المنشورات" count={feed.posts.length} />
           {feed.posts.length > 0 && (
@@ -699,11 +700,11 @@ function PostRow({
   const moreLaunches = post.launches.length - 1;
   return (
     <div
-      className={`rounded-b-lg border bg-card overflow-hidden transition-all ${
+      className={`rounded-b-lg border bg-card transition-all ${
         checked ? "border-primary/60 ring-1 ring-primary/30" : "hover:shadow-sm"
       }`}
     >
-      <div className={`h-1 ${stripe}`} />
+      <div className={`h-1 ${stripe}`} style={STRIPE_EDGE} />
       <div className="p-3 flex gap-3">
       <input
         type="checkbox"
@@ -912,11 +913,11 @@ function BoostDialog({
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-b-xl border w-full max-w-md overflow-hidden p-5 space-y-4 shadow-xl"
+        className="bg-card rounded-b-xl border w-full max-w-md p-5 space-y-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
         dir="rtl"
       >
-        <div className="-mx-5 -mt-5 h-1 bg-primary/70" />
+        <div className="h-1 bg-primary/70" style={{ margin: "-21px -21px 0" }} />
         <div className="flex items-center justify-between">
           <CardTitle icon={<Rocket className="w-4 h-4" />} title="إطلاق إعلان" description="يُنشأ موقوفاً وتفعّله من مدير الإعلانات" />
           <button onClick={onClose} aria-label="إغلاق" className="w-8 h-8 rounded-md flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground">

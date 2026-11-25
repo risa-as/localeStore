@@ -163,8 +163,8 @@ export default function MarketingClient({
         <NotConnected pending={pending} />
       ) : (
         <>
-          <section aria-label="الحسابات المختارة للتسويق" className="rounded-b-xl border bg-card overflow-hidden p-3 sm:p-4">
-            <div className="-mx-3 -mt-3 mb-3 h-1 bg-primary/70 sm:-mx-4 sm:-mt-4" />
+          <section aria-label="الحسابات المختارة للتسويق" className="rounded-b-xl border bg-card p-4">
+            <div className="mb-3 h-1 bg-primary/70" style={{ margin: "-17px -17px 12px" }} />
             <div className="mb-3 flex items-center justify-between gap-3">
               <p className="text-xs font-semibold text-muted-foreground">النشر والإعلانات باستخدام</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => setTab("connection")} className="h-7 gap-1.5 px-2 text-xs">
