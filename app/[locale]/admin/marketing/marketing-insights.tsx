@@ -9,6 +9,8 @@ import {
 } from "@/lib/actions/insights.actions";
 import {
   DATE_PRESETS,
+  REAL_ORDER_STATUSES,
+  type RealOrders,
   type AdInsightsResult,
   type AccountInsight,
   type AdInsightRow,
@@ -913,9 +915,7 @@ function CampaignCard({
           accent={achieved ? "ok" : spendingNoResults ? "warn" : undefined}
         />
         <Line label="النتيجة" value={result} />
-        {camp.homeOrders !== undefined && (
-          <HomeOrdersLine orders={camp.homeOrders} />
-        )}
+        {camp.realOrders && <RealOrdersLine orders={camp.realOrders} />}
         <Line label="ظهور" value={num(camp.impressions)} />
       </div>
       {/* أزرار الإدارة */}
@@ -1180,18 +1180,30 @@ function AdMiniCard({
   );
 }
 
-/** طلبات منتج الحملة الموجودة في تبويب «الرئيسية» — بجانب عمليات الشراء في Meta. */
-function HomeOrdersLine({ orders }: { orders: number }) {
+const REAL_ORDER_LABELS: Record<keyof RealOrders, string> = {
+  home: "الرئيسية",
+  pending: "معلق",
+  completed: "مكتمل",
+};
+
+/** الطلبات الفعلية لمنتج الحملة (الرئيسية + معلق + مكتمل) — بجانب عمليات الشراء في Meta. */
+function RealOrdersLine({ orders }: { orders: RealOrders }) {
+  const total = REAL_ORDER_STATUSES.reduce((sum, key) => sum + orders[key], 0);
   return (
     <div
-      className="flex items-center justify-between gap-2"
-      title="طلبات المنتج الموجودة الآن في تبويب «الرئيسية» بصفحة الطلبات والمُنشأة في نفس الفترة المختارة. الطلبات التي نُقلت من الرئيسية (محاسب، معلق…) لا تُعدّ."
+      className="space-y-0.5"
+      title="طلبات المنتج في صفحة الطلبات بحالة «الرئيسية» أو «م: معلق» أو «م: مكتمل»، المُنشأة في نفس الفترة المختارة. باقي الحالات لا تُعدّ."
     >
-      <span className="text-xs text-muted-foreground flex items-center gap-1">
-        <ShoppingCart className="w-3 h-3 shrink-0" />
-        طلبات فعلية (الرئيسية)
-      </span>
-      <span className="font-bold text-sm" dir="ltr">{num(orders)} طلب</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground flex items-center gap-1">
+          <ShoppingCart className="w-3 h-3 shrink-0" />
+          الطلبات الفعلية
+        </span>
+        <span className="font-bold text-sm" dir="ltr">{num(total)} طلب</span>
+      </div>
+      <p className="text-[10px] text-muted-foreground text-end">
+        {REAL_ORDER_STATUSES.map((key) => `${REAL_ORDER_LABELS[key]} ${num(orders[key])}`).join(" · ")}
+      </p>
     </div>
   );
 }

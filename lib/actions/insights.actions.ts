@@ -10,6 +10,8 @@ import {
   setCampaignRunning,
   type AdInsightsResult,
   type InsightsPeriod,
+  type RealOrders,
+  REAL_ORDER_STATUSES,
 } from "@/lib/meta/insights";
 import { insightsPeriodRange } from "@/lib/meta/insights-period";
 
@@ -92,13 +94,13 @@ export async function getAdInsights(input: {
   } catch {
     campaignProducts = null; // الفشل غير حاجز — الأداء يعمل بلا أسماء المنتجات
   }
-  // الطلبات الفعلية: طلبات «الرئيسية» لكل منتج في نفس أيام الفترة (بتوقيت بغداد).
-  let homeOrders: Map<string, number> | null = null;
+  // الطلبات الفعلية لكل منتج (الرئيسية/معلق/مكتمل) في نفس أيام الفترة (بتوقيت بغداد).
+  let realOrders: Map<string, RealOrders> | null = null;
   if (campaignProducts?.size) {
     try {
-      homeOrders = await countHomeOrders([...new Set([...campaignProducts.values()].map((p) => p.productId))], period);
+      realOrders = await countRealOrders([...new Set([...campaignProducts.values()].map((p) => p.productId))], period);
     } catch {
-      homeOrders = null; // غير حاجز — تظهر البطاقة بلا العدد
+      realOrders = null; // غير حاجز — تظهر البطاقة بلا العدد
     }
   }
   if (campaignProducts) {
@@ -108,7 +110,7 @@ export async function getAdInsights(input: {
         if (p) {
           camp.productName = p.name;
           camp.productAuto = p.auto;
-          if (homeOrders) camp.homeOrders = homeOrders.get(p.productId) ?? 0;
+          if (realOrders) camp.realOrders = realOrders.get(p.productId) ?? emptyRealOrders();
         }
       }
     }
@@ -146,23 +148,36 @@ export async function getAdInsights(input: {
   };
 }
 
-/** عدد طلبات «الرئيسية» غير المؤرشفة لكل منتج، المُنشأة داخل الفترة (الطلب يُعدّ مرة لكل منتج فيه). */
-async function countHomeOrders(productIds: string[], period: InsightsPeriod): Promise<Map<string, number>> {
+const emptyRealOrders = (): RealOrders => ({ home: 0, pending: 0, completed: 0 });
+
+/**
+ * عدد الطلبات غير المؤرشفة لكل منتج حسب الحالة (الرئيسية، م: معلق، م: مكتمل)،
+ * المُنشأة داخل الفترة. الطلب يُعدّ مرة واحدة لكل منتج فيه.
+ */
+async function countRealOrders(productIds: string[], period: InsightsPeriod): Promise<Map<string, RealOrders>> {
   const { from, to } = insightsPeriodRange(period);
   const items = await prisma.orderItem.findMany({
     where: {
       productId: { in: productIds },
-      order: { status: "home", isArchived: false, createdAt: { ...(from ? { gte: from } : {}), lt: to } },
+      order: {
+        status: { in: [...REAL_ORDER_STATUSES] },
+        isArchived: false,
+        createdAt: { ...(from ? { gte: from } : {}), lt: to },
+      },
     },
-    select: { productId: true, orderId: true },
+    select: { productId: true, orderId: true, order: { select: { status: true } } },
   });
-  const orders = new Map<string, Set<string>>();
+  const seen = new Set<string>();
+  const counts = new Map<string, RealOrders>();
   for (const it of items) {
-    const set = orders.get(it.productId) ?? new Set<string>();
-    set.add(it.orderId);
-    orders.set(it.productId, set);
+    const key = `${it.productId}:${it.orderId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const c = counts.get(it.productId) ?? emptyRealOrders();
+    c[it.order.status as keyof RealOrders] += 1;
+    counts.set(it.productId, c);
   }
-  return new Map([...orders].map(([id, set]) => [id, set.size]));
+  return counts;
 }
 
 /**
