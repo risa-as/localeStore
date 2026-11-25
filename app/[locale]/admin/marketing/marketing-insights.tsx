@@ -333,6 +333,24 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
   }, [health, onHealth]);
 
   const totals = data?.totals;
+  // كلفة الشراء/الرسالة المجمّعة: متوسط كلفة كل حساب موزوناً بعدد نتائجه
+  // (لا نقسم الصرف الكلي لأنه يشمل حملات الرسائل والشراء معاً).
+  const blendedCost = useMemo(() => {
+    const blend = (pick: (a: AccountInsight) => { count: number; cost: number | null }) => {
+      let paid = 0;
+      let count = 0;
+      for (const a of data?.accounts ?? []) {
+        const m = pick(a);
+        if (m.cost != null && m.count > 0) {
+          paid += m.cost * m.count;
+          count += m.count;
+        }
+      }
+      return count > 0 ? paid / count : null;
+    };
+    return { purchase: blend((a) => a.purchase), message: blend((a) => a.message) };
+  }, [data]);
+  const liveAccounts = (data?.accounts ?? []).filter((a) => a.activeCount > 0).length;
 
   return (
     <div className="space-y-5">
@@ -453,26 +471,36 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
 
       {/* ── الإجمالي ── */}
       {data?.ok && totals && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatCard
-            icon={<Wallet className="w-4 h-4" />}
+            Icon={Wallet}
+            stripe="bg-sky-500"
             label="إجمالي الصرف"
             value={money(totals.spend, totals.currency)}
+            sub={`عبر ${num(totals.accountsShown)} ${totals.accountsShown === 1 ? "حساب" : "حسابات"}`}
           />
           <StatCard
-            icon={<ShoppingBag className="w-4 h-4" />}
-            label="عمليات الشراء"
+            Icon={ShoppingBag}
+            stripe="bg-green-500"
+            label="شراء Meta"
             value={num(totals.purchases)}
+            sub={blendedCost.purchase != null ? `الكلفة ${cost(blendedCost.purchase, totals.currency)}` : "لا عمليات شراء"}
+            ok={totals.purchases > 0}
           />
           <StatCard
-            icon={<MessageCircle className="w-4 h-4" />}
-            label="المحادثات"
+            Icon={MessageCircle}
+            stripe="bg-purple-500"
+            label="محادثات Meta"
             value={num(totals.messages)}
+            sub={blendedCost.message != null ? `الكلفة ${cost(blendedCost.message, totals.currency)}` : "لا محادثات"}
+            ok={totals.messages > 0}
           />
           <StatCard
-            icon={<BarChart3 className="w-4 h-4" />}
+            Icon={BarChart3}
+            stripe={liveAccounts > 0 ? "bg-green-500" : "bg-muted-foreground/25"}
             label="حسابات ظاهرة"
-            value={`${totals.accountsShown} / ${totals.accountsTotal}`}
+            value={`${num(totals.accountsShown)} / ${num(totals.accountsTotal)}`}
+            sub={liveAccounts > 0 ? `${num(liveAccounts)} فيها إعلانات نشطة` : "لا إعلانات نشطة"}
           />
         </div>
       )}
@@ -529,24 +557,39 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
   );
 }
 
+/** بطاقة ملخص أعلى الصفحة — بنفس لغة بطاقات الحسابات والحملات. */
 function StatCard({
-  icon,
+  Icon,
+  stripe,
   label,
   value,
+  sub,
+  ok,
 }: {
-  icon: React.ReactNode;
+  Icon: React.ComponentType<{ className?: string }>;
+  stripe: string;
   label: string;
   value: string;
+  sub?: string;
+  ok?: boolean;
 }) {
   return (
-    <div className="rounded-xl border bg-card p-3">
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {icon}
-        {label}
+    <div className="rounded-xl border bg-card overflow-hidden flex flex-col">
+      <div className={`h-1 shrink-0 ${stripe}`} />
+      <div className="p-3.5 space-y-1.5">
+        <p className="text-xs text-muted-foreground flex items-center gap-1.5 leading-none">
+          <Icon className="w-3.5 h-3.5 shrink-0" />
+          {label}
+        </p>
+        <p className="text-2xl font-bold tabular-nums leading-tight truncate">
+          <span dir="ltr">{value}</span>
+        </p>
+        {sub && (
+          <p className={`text-[11px] leading-none ${ok ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}`}>
+            {sub}
+          </p>
+        )}
       </div>
-      <p className="text-lg font-bold mt-1" dir="ltr">
-        {value}
-      </p>
     </div>
   );
 }
