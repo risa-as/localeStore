@@ -990,7 +990,11 @@ function CampaignCard({
         </div>
       {/* التوسيع: المجموعات الإعلانية وإعلاناتها */}
       {open && hasChildren && (
-        <div className="border-t pt-3 space-y-3">
+        <div className="border-t pt-3 space-y-2">
+          <p className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
+            <Layers className="w-3 h-3 shrink-0" />
+            {camp.adSets.length > 1 ? `المجموعات الإعلانية (${num(camp.adSets.length)})` : `الإعلانات (${num(camp.ads.length)})`}
+          </p>
           {camp.adSets.length > 1 || camp.adSets.some((s) => s.ads.length > 1) ? (
             camp.adSets.map((s) => (
               <AdSetBlock
@@ -1031,8 +1035,8 @@ function AdSetBlock({
 }) {
   const setBadge = deriveSetBadge(set.status);
   return (
-    <div className="rounded-lg border bg-background/60 p-2.5 space-y-2">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
+    <div className="rounded-lg bg-muted/40 p-2 space-y-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
         <p className="text-xs font-semibold truncate flex items-center gap-1.5">
           <Layers className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           {set.name}
@@ -1040,7 +1044,7 @@ function AdSetBlock({
         <div className="flex items-center gap-1.5 shrink-0">
           {set.budget && (
             <span
-              className="text-[10px] text-muted-foreground rounded-full border px-1.5 py-0.5 leading-none"
+              className="text-[10px] text-muted-foreground rounded-full bg-background px-2 py-0.5 leading-none"
               dir="ltr"
             >
               {money(set.budget.amount, currency)}
@@ -1129,20 +1133,22 @@ function AdMiniCard({
     (ad.objective || "").includes("SALES") ||
     (ad.objective || "").includes("CONVERSION");
   const primary = isSales
-    ? { label: "كلفة الشراء", m: ad.purchase, unit: "شراء" }
-    : { label: "كلفة الرسالة", m: ad.message, unit: "محادثة" };
+    ? { label: "شراء Meta", m: ad.purchase }
+    : { label: "محادثات Meta", m: ad.message };
   const running = ad.status === "ACTIVE";
   const bucket = bucketOf(ad.status);
-  const edge =
+  const topBar =
     bucket === "active"
-      ? "border-s-green-500"
+      ? "bg-green-500"
       : bucket === "attention"
-        ? "border-s-amber-500"
+        ? "bg-amber-500"
         : bucket === "rejected"
-          ? "border-s-red-500"
-          : "border-s-muted-foreground/40";
+          ? "bg-red-500"
+          : "bg-muted-foreground/25";
   const achieved = primary.m.count > 0;
   const spendingNoResults = ad.spend > 0 && !achieved;
+  const verdict = verdictFor(ad.status);
+  const showVerdict = bucket === "attention" || bucket === "rejected";
 
   const toggle = () =>
     startTransition(async () => {
@@ -1156,56 +1162,54 @@ function AdMiniCard({
     });
 
   return (
-    <div
-      className={`rounded-lg border bg-background p-2.5 border-s-4 flex flex-col gap-1.5 ${edge}`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <StatusBadge status={ad.status} />
-        <span className="text-[10px] text-muted-foreground" dir="ltr">
-          {money(ad.spend, currency)}
-        </span>
-      </div>
-      <p className="text-xs font-medium leading-snug line-clamp-1" title={ad.name}>
-        {prettyAdName(ad.name)}
-      </p>
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <span className="text-muted-foreground">
-          {primary.label}:{" "}
-          <span
-            className={`font-bold ${
-              achieved
-                ? "text-green-600 dark:text-green-400"
-                : spendingNoResults
-                  ? "text-amber-600 dark:text-amber-500"
-                  : ""
+    <div className="rounded-lg border bg-card overflow-hidden flex flex-col">
+      {/* شريط علوي بلون حالة الإعلان — كبطاقة الحملة */}
+      <div className={`h-0.5 shrink-0 ${topBar}`} />
+      <div className="p-2.5 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <StatusBadge status={ad.status} />
+          <button
+            type="button"
+            onClick={toggle}
+            disabled={pending}
+            className={`text-[11px] font-medium rounded-md border px-2 h-6 flex items-center gap-1 transition-colors disabled:opacity-60 ${
+              running
+                ? "border-red-300 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+                : "border-green-300 dark:border-green-900 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-950/30"
             }`}
-            dir="ltr"
           >
-            {cost(primary.m.cost, currency)}
-          </span>
-        </span>
-        <button
-          type="button"
-          onClick={toggle}
-          disabled={pending}
-          className={`text-[11px] font-medium rounded-md border px-2 h-6 flex items-center gap-1 transition-colors disabled:opacity-60 ${
-            running
-              ? "border-red-300 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
-              : "border-green-300 dark:border-green-900 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-950/30"
-          }`}
-        >
-          {pending ? (
-            <Loader2 className="w-3 h-3 animate-spin" />
-          ) : running ? (
-            <>
-              <Pause className="w-3 h-3" /> إيقاف
-            </>
-          ) : (
-            <>
-              <Play className="w-3 h-3" /> تشغيل
-            </>
-          )}
-        </button>
+            {pending ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : running ? (
+              <>
+                <Pause className="w-3 h-3" /> إيقاف
+              </>
+            ) : (
+              <>
+                <Play className="w-3 h-3" /> تشغيل
+              </>
+            )}
+          </button>
+        </div>
+        <p className="text-[13px] font-semibold leading-snug line-clamp-2" title={ad.name}>
+          {prettyAdName(ad.name)}
+        </p>
+        {showVerdict && (
+          <p className={`text-[11px] font-medium flex items-center gap-1 -mt-1 ${verdict.cls}`}>
+            <verdict.Icon className="w-3 h-3 shrink-0" />
+            {verdict.text}
+          </p>
+        )}
+        {/* النتيجة وكلفتها والصرف — بنفس شريط مقاييس بطاقة الحملة */}
+        <div className="grid grid-cols-3 divide-x divide-x-reverse rounded-lg border text-center">
+          <Metric label={primary.label} value={num(primary.m.count)} />
+          <Metric
+            label="الكلفة"
+            value={cost(primary.m.cost, currency)}
+            accent={achieved ? "ok" : spendingNoResults ? "warn" : undefined}
+          />
+          <Metric label="الصرف" value={money(ad.spend, currency)} />
+        </div>
       </div>
     </div>
   );
@@ -1248,11 +1252,17 @@ function RealOrdersBreakdown({ orders, total }: { orders: RealOrders; total: num
 }
 
 /** خانة رقم صغيرة في شريط المقاييس أسفل البطاقة. */
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({ label, value, accent }: { label: string; value: string; accent?: "ok" | "warn" }) {
+  const tone =
+    accent === "ok"
+      ? "text-green-600 dark:text-green-400"
+      : accent === "warn"
+        ? "text-amber-600 dark:text-amber-500"
+        : "";
   return (
     <div className="px-1 py-2 min-w-0">
       <p className="text-[10px] text-muted-foreground leading-none truncate">{label}</p>
-      <p className="text-[13px] font-semibold tabular-nums mt-1 truncate" dir="ltr">{value}</p>
+      <p className={`text-[13px] font-semibold tabular-nums mt-1 truncate ${tone}`} dir="ltr">{value}</p>
     </div>
   );
 }
