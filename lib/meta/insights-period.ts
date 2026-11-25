@@ -52,3 +52,10 @@ export function insightsPeriodRange(
       return { from: daysAgo(30), to: todayStart };
   }
 }
+
+/** معاملات الوقت لنقطة /insights (date_preset أو time_range). */
+export function timeQuery(p: InsightsPeriod): Record<string, string | undefined> {
+  if (p.since && p.until)
+    return { time_range: JSON.stringify({ since: p.since, until: p.until }) };
+  return { date_preset: p.datePreset || "last_30d" };
+}

@@ -1,5 +1,7 @@
 import { graphGet, graphGetAll, graphPost } from "./graph";
 import { currencyOffset } from "./ads";
+import { timeQuery } from "./insights-period";
+import { fetchRunWindows, extendActive, type Window } from "./run-windows";
 
 /**
  * تقارير أداء الإعلانات عبر كل الحسابات الإعلانية.
@@ -76,6 +78,11 @@ export type CampaignRow = {
    * undefined = بلا منتج أو تعذّر العدّ.
    */
   realOrders?: RealOrders;
+  /**
+   * فترات تشغيلها الفعلية (ساعات الصرف) داخل الفترة — للخادم فقط: تُستعمل لعدّ
+   * realOrders ثم تُحذف قبل الإرسال للواجهة. undefined = تعذّر جلبها.
+   */
+  runWindows?: Window[];
 };
 
 export type AccountInsight = {
@@ -140,12 +147,7 @@ function metric(row: Raw | undefined, type: string): InsightMetric {
   return { count, cost: costRaw != null ? Number(costRaw) : null };
 }
 
-/** معاملات الوقت لنقطة /insights (استعلام) وللتوسعة المتداخلة على /ads. */
-function timeQuery(p: InsightsPeriod): Record<string, string | undefined> {
-  if (p.since && p.until)
-    return { time_range: JSON.stringify({ since: p.since, until: p.until }) };
-  return { date_preset: p.datePreset || "last_30d" };
-}
+/** معاملات الوقت للتوسعة المتداخلة على /ads. */
 function timeExpansion(p: InsightsPeriod): string {
   if (p.since && p.until)
     return `time_range({"since":"${p.since}","until":"${p.until}"})`;
@@ -155,11 +157,18 @@ function timeExpansion(p: InsightsPeriod): string {
 /** كل الحسابات الإعلانية على التوكن (حيّة، مع العملة والحالة). */
 export async function getAllAdAccounts(
   token: string,
-): Promise<{ id: string; accountId: string; name: string; currency: string; status: number }[]> {
+): Promise<{ id: string; accountId: string; name: string; currency: string; status: number; tzOffset: number }[]> {
   const j = await graphGet<{
-    data?: { id: string; account_id: string; name: string; currency: string; account_status: number }[];
+    data?: {
+      id: string;
+      account_id: string;
+      name: string;
+      currency: string;
+      account_status: number;
+      timezone_offset_hours_utc?: number;
+    }[];
   }>("me/adaccounts", token, {
-    fields: "name,account_id,currency,account_status",
+    fields: "name,account_id,currency,account_status,timezone_offset_hours_utc",
     limit: "200",
   });
   return (j.data ?? []).map((a) => ({
@@ -168,6 +177,7 @@ export async function getAllAdAccounts(
     name: a.name,
     currency: a.currency,
     status: a.account_status,
+    tzOffset: Number(a.timezone_offset_hours_utc ?? 3),
   }));
 }
 
@@ -546,11 +556,20 @@ export async function setCampaignRunning(
 
 /** ملخّص + إعلانات حساب واحد، مع try/catch محلّي (فشل حساب لا يُسقط البقية). */
 export async function getAccountInsight(
-  acc: { id: string; accountId: string; name: string; currency: string; status: number },
+  acc: { id: string; accountId: string; name: string; currency: string; status: number; tzOffset: number },
   token: string,
   period: InsightsPeriod,
   activeOnly: boolean,
 ): Promise<AccountInsight> {
+  const { tzOffset, ...info } = acc;
+  // فترات تشغيل الحملات — غير حاجزة: فشلها يُخفي «الطلبات الفعلية» فقط (بلا رقم
+  // بديل مضلّل)، مع إعادة محاولة واحدة للأخطاء العابرة.
+  const windowsP = fetchRunWindows(acc.id, token, period, tzOffset)
+    .catch(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return fetchRunWindows(acc.id, token, period, tzOffset);
+    })
+    .catch(() => null);
   try {
     const fetchAll = () =>
       Promise.all([
@@ -564,9 +583,17 @@ export async function getAccountInsight(
       await new Promise((r) => setTimeout(r, 1500));
       return fetchAll();
     });
+    const windows = await windowsP;
+    if (windows) {
+      const now = Date.now();
+      for (const c of campaigns) {
+        const ws = windows.get(c.id) ?? [];
+        c.runWindows = c.status === "ACTIVE" ? extendActive(ws, now) : ws;
+      }
+    }
     const ads = campaigns.flatMap((c) => c.ads);
     return {
-      ...acc,
+      ...info,
       currency: sum.currency ?? acc.currency,
       spend: sum.spend,
       impressions: sum.impressions,
@@ -580,7 +607,7 @@ export async function getAccountInsight(
     };
   } catch (e) {
     return {
-      ...acc,
+      ...info,
       spend: 0,
       impressions: 0,
       reach: 0,

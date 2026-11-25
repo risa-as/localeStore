@@ -1192,14 +1192,14 @@ function CampaignCard({
               الكلفة <span dir="ltr" className="font-semibold">{cost(primary.m.cost, currency)}</span>
             </p>
           </div>
-          <div className="rounded-lg bg-muted/50 p-2.5 space-y-1" title="طلبات المنتج في صفحة الطلبات بحالة الرئيسية أو م: معلق أو م: مكتمل أو م: راجع أو م: استلام مرتجع، المُنشأة في نفس الفترة المختارة.">
+          <div className="rounded-lg bg-muted/50 p-2.5 space-y-1" title="طلبات المنتج (الرئيسية، م: معلق، م: مكتمل، م: راجع، م: استلام مرتجع) التي وصلت أثناء تشغيل الحملة فعلاً — الساعات التي صرفت فيها داخل الفترة المختارة، بتوقيت بغداد.">
             <p className="text-[11px] text-muted-foreground flex items-center gap-1 leading-none whitespace-nowrap">
               <ShoppingCart className="w-3 h-3 shrink-0" />
               طلبات فعلية
             </p>
             <p className="text-xl font-bold tabular-nums leading-tight">{realTotal == null ? "—" : num(realTotal)}</p>
             <p className="text-[10px] text-muted-foreground leading-none">
-              {realTotal == null ? "اربط منتجاً لعدّها" : "في صفحة الطلبات"}
+              {realTotal != null ? "أثناء تشغيل الحملة" : camp.productName ? "تعذّر العدّ" : "اربط منتجاً لعدّها"}
             </p>
           </div>
         </div>

@@ -13,7 +13,8 @@ import {
   type RealOrders,
   REAL_ORDER_STATUSES,
 } from "@/lib/meta/insights";
-import { insightsPeriodRange } from "@/lib/meta/insights-period";
+import { graphGet } from "@/lib/meta/graph";
+import { extendActive, fetchRunWindows, tallyInWindows, type Window } from "@/lib/meta/run-windows";
 
 async function requireAdmin() {
   await requireAdministrator();
@@ -94,15 +95,6 @@ export async function getAdInsights(input: {
   } catch {
     campaignProducts = null; // الفشل غير حاجز — الأداء يعمل بلا أسماء المنتجات
   }
-  // الطلبات الفعلية لكل منتج (الرئيسية/معلق/مكتمل/راجع/استلام مرتجع) في نفس أيام الفترة (بتوقيت بغداد).
-  let realOrders: Map<string, RealOrders> | null = null;
-  if (campaignProducts?.size) {
-    try {
-      realOrders = await countRealOrders([...new Set([...campaignProducts.values()].map((p) => p.productId))], period);
-    } catch {
-      realOrders = null; // غير حاجز — تظهر البطاقة بلا العدد
-    }
-  }
   if (campaignProducts) {
     for (const acc of rows) {
       for (const camp of acc.campaigns) {
@@ -110,11 +102,26 @@ export async function getAdInsights(input: {
         if (p) {
           camp.productName = p.name;
           camp.productAuto = p.auto;
-          if (realOrders) camp.realOrders = realOrders.get(p.productId) ?? emptyRealOrders();
         }
       }
     }
+    // الطلبات الفعلية (الرئيسية/معلق/مكتمل/راجع/استلام مرتجع) التي وصلت أثناء
+    // تشغيل الحملة فعلاً فقط — ساعات صرفها داخل الفترة. غير حاجز: بلا فترات تشغيل
+    // أو عند الفشل تظهر البطاقة بلا العدد.
+    const targets = rows
+      .flatMap((acc) => acc.campaigns)
+      .flatMap((camp) => {
+        const p = campaignProducts!.get(camp.id);
+        return p && camp.runWindows ? [{ camp, productId: p.productId, windows: camp.runWindows }] : [];
+      });
+    try {
+      const counts = await countRealOrders(targets.map(({ productId, windows }) => ({ productId, windows })));
+      targets.forEach(({ camp }, i) => (camp.realOrders = counts[i]));
+    } catch {
+      // غير حاجز
+    }
   }
+  for (const acc of rows) for (const camp of acc.campaigns) delete camp.runWindows; // للخادم فقط
 
   const visible = input.activeOnly
     ? rows.filter((r) => r.activeCount > 0)
@@ -168,7 +175,7 @@ export async function linkCampaignToProduct(input: {
   productId: string;
   period: InsightsPeriod;
 }): Promise<
-  | { success: true; message: string; productName: string; realOrders: RealOrders }
+  | { success: true; message: string; productName: string; realOrders?: RealOrders }
   | { success: false; message: string }
 > {
   await requireAdmin();
@@ -178,45 +185,60 @@ export async function linkCampaignToProduct(input: {
   ]);
   if (!r.success) return { success: false, message: r.message };
   const product = await prisma.product.findUnique({ where: { id: input.productId }, select: { name: true } });
-  let realOrders = emptyRealOrders();
+  let realOrders: RealOrders | undefined;
   try {
-    realOrders = (await countRealOrders([input.productId], input.period)).get(input.productId) ?? realOrders;
+    const conn = await prisma.metaConnection.findUnique({ where: { id: "default" } });
+    const token = conn?.userAccessToken;
+    if (token) {
+      const camp = await graphGet<{ account_id?: string; effective_status?: string }>(input.campaignId, token, {
+        fields: "account_id,effective_status",
+      });
+      const acc = await graphGet<{ timezone_offset_hours_utc?: number }>(`act_${camp.account_id}`, token, {
+        fields: "timezone_offset_hours_utc",
+      });
+      const map = await fetchRunWindows(input.campaignId, token, input.period, Number(acc.timezone_offset_hours_utc ?? 3));
+      let windows = map.get(input.campaignId) ?? [];
+      if (camp.effective_status === "ACTIVE") windows = extendActive(windows, Date.now());
+      [realOrders] = await countRealOrders([{ productId: input.productId, windows }]);
+    }
   } catch {
-    // العدّ غير حاجز — الربط تم
+    // العدّ غير حاجز — الربط تم، وتظهر البطاقة بلا العدد
   }
   return { success: true, message: r.message, productName: product?.name ?? "", realOrders };
 }
 
-const emptyRealOrders = (): RealOrders => ({ home: 0, pending: 0, completed: 0, returned: 0, returnReceived: 0 });
-
 /**
- * عدد الطلبات غير المؤرشفة لكل منتج حسب الحالة (الرئيسية، م: معلق، م: مكتمل، م: راجع، م: استلام مرتجع)،
- * المُنشأة داخل الفترة. الطلب يُعدّ مرة واحدة لكل منتج فيه.
+ * لكل (منتج، فترات تشغيل حملة): عدد الطلبات غير المؤرشفة للمنتج حسب الحالة
+ * (الرئيسية، م: معلق، م: مكتمل، م: راجع، م: استلام مرتجع) المُنشأة داخل فترات
+ * التشغيل. الطلب يُعدّ مرة واحدة لكل منتج فيه. استعلام واحد لكل المنتجات.
  */
-async function countRealOrders(productIds: string[], period: InsightsPeriod): Promise<Map<string, RealOrders>> {
-  const { from, to } = insightsPeriodRange(period);
+async function countRealOrders(targets: { productId: string; windows: Window[] }[]): Promise<RealOrders[]> {
+  const all = targets.flatMap((t) => t.windows);
+  if (all.length === 0) return targets.map(() => tallyInWindows([], [], REAL_ORDER_STATUSES));
+  const from = new Date(Math.min(...all.map((w) => w[0])));
+  const to = new Date(Math.max(...all.map((w) => w[1])));
   const items = await prisma.orderItem.findMany({
     where: {
-      productId: { in: productIds },
+      productId: { in: [...new Set(targets.map((t) => t.productId))] },
       order: {
         status: { in: [...REAL_ORDER_STATUSES] },
         isArchived: false,
-        createdAt: { ...(from ? { gte: from } : {}), lt: to },
+        createdAt: { gte: from, lt: to },
       },
     },
-    select: { productId: true, orderId: true, order: { select: { status: true } } },
+    select: { productId: true, orderId: true, order: { select: { status: true, createdAt: true } } },
   });
+  const byProduct = new Map<string, { t: number; status: string }[]>();
   const seen = new Set<string>();
-  const counts = new Map<string, RealOrders>();
   for (const it of items) {
     const key = `${it.productId}:${it.orderId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const c = counts.get(it.productId) ?? emptyRealOrders();
-    c[it.order.status as keyof RealOrders] += 1;
-    counts.set(it.productId, c);
+    const list = byProduct.get(it.productId) ?? [];
+    list.push({ t: it.order.createdAt.getTime(), status: it.order.status });
+    byProduct.set(it.productId, list);
   }
-  return counts;
+  return targets.map((t) => tallyInWindows(byProduct.get(t.productId) ?? [], t.windows, REAL_ORDER_STATUSES));
 }
 
 /**
