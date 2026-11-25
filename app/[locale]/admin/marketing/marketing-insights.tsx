@@ -38,6 +38,7 @@ import {
   Archive,
   Package,
   ShoppingCart,
+  ExternalLink,
 } from "lucide-react";
 
 function curLabel(code: string | null) {
@@ -808,28 +809,27 @@ function CampaignCard({
   const { toast } = useToast();
   const running = camp.status === "ACTIVE";
   const bucket = bucketOf(camp.status);
-  const edge =
+  const topBar =
     bucket === "active"
-      ? "border-s-green-500"
+      ? "bg-green-500"
       : bucket === "attention"
-        ? "border-s-amber-500"
+        ? "bg-amber-500"
         : bucket === "rejected"
-          ? "border-s-red-500"
-          : "border-s-muted-foreground/40";
+          ? "bg-red-500"
+          : "bg-muted-foreground/25";
   const verdict = verdictFor(camp.status);
+  // حكم الحالة يُعرض فقط عند وجود ما يستدعي الانتباه — النشطة والموقوفة تكفيها الشارة.
+  const showVerdict = bucket === "attention" || bucket === "rejected";
   const achieved = camp.purchase.count > 0 || camp.message.count > 0;
   const spendingNoResults = camp.spend > 0 && !achieved;
   const primary =
     camp.purchase.count > 0 || (camp.purchase.cost != null && camp.message.cost == null)
-      ? { label: "كلفة الشراء", m: camp.purchase, unit: "شراء" }
-      : { label: "كلفة الرسالة", m: camp.message, unit: "محادثة" };
+      ? { label: "شراء Meta", m: camp.purchase, Icon: ShoppingBag }
+      : { label: "محادثات Meta", m: camp.message, Icon: MessageCircle };
   const objLabel = objectiveLabel(camp.objective);
-  const result =
-    camp.purchase.count > 0
-      ? `${num(camp.purchase.count)} شراء`
-      : camp.message.count > 0
-        ? `${num(camp.message.count)} محادثة`
-        : "لا نتائج بعد";
+  const realTotal = camp.realOrders
+    ? REAL_ORDER_STATUSES.reduce((sum, key) => sum + camp.realOrders![key], 0)
+    : null;
   // توسيع تلقائي إذا الحملة فيها أكثر من مجموعة إعلانية أو أكثر من إعلان.
   const hasChildren = camp.adSets.length > 1 || camp.ads.length > 1;
   const childCount =
@@ -850,115 +850,144 @@ function CampaignCard({
     });
 
   return (
-    <div
-      className={`rounded-xl border bg-card border-s-4 flex flex-col gap-2.5 p-4 hover:border-primary/40 hover:shadow-sm transition-all ${edge}`}
-    >
-      {/* رأس البطاقة: الحالة + الهدف */}
-      <div className="flex items-center justify-between gap-2">
-        <StatusBadge status={camp.status} />
-        {objLabel && (
-          <span className="text-[10px] text-muted-foreground rounded-full border px-1.5 py-0.5 leading-none shrink-0">
-            {objLabel}
-          </span>
-        )}
-      </div>
-      {/* اسم الحملة + المنتج المرتبط — الاسم يفتح الحملة في مدير إعلانات Meta */}
-      <a
-        href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${accountId}&selected_campaign_ids=${camp.id}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="font-semibold text-sm leading-snug line-clamp-2 hover:text-primary hover:underline"
-        title={`${camp.name} — فتح في مدير الإعلانات`}
-      >
-        {camp.name}
-      </a>
-      {camp.productName ? (
-        <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-          <Package className="w-3 h-3 shrink-0" />
-          {camp.productName}
-          {camp.productAuto && <span className="opacity-60">(تلقائي)</span>}
-        </p>
-      ) : (
-        // بلا منتج = صرف هذه الحملة لا يُنسب لأي منتج في الأرباح. حملات التفاعل
-        // لا تحمل رابط هبوط فلا تُربط تلقائياً — الربط اليدوي من صفحة المصاريف.
-        <Link
-          href="/admin/expenses"
-          className="text-[11px] rounded-md border border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-500 px-1.5 py-1 flex items-center gap-1 hover:bg-amber-100 dark:hover:bg-amber-950/50"
-          title="اربط الحملة بمنتج من صفحة المصاريف ← حملات الإعلانات"
-        >
-          <AlertTriangle className="w-3 h-3 shrink-0" />
-          <span className="flex-1">بلا منتج — صرفها لا يُحتسب في الأرباح</span>
-          <span className="underline shrink-0">اربطها</span>
-        </Link>
-      )}
-      {/* حكم الحالة */}
-      <p className={`text-xs font-medium flex items-center gap-1 ${verdict.cls}`}>
-        <verdict.Icon className="w-3.5 h-3.5 shrink-0" />
-        {verdict.text}
-      </p>
-      {/* المقاييس */}
-      <div className="pt-2 border-t space-y-1.5">
-        <Line
-          label={
-            camp.budget?.period === "lifetime"
-              ? "الميزانية الإجمالية"
-              : "الميزانية اليومية"
-          }
-          value={camp.budget ? money(camp.budget.amount, currency) : "—"}
-          strong
-        />
-        <Line label="الصرف" value={money(camp.spend, currency)} strong />
-        <Line
-          label={primary.label}
-          value={cost(primary.m.cost, currency)}
-          strong
-          accent={achieved ? "ok" : spendingNoResults ? "warn" : undefined}
-        />
-        <Line label="النتيجة" value={result} />
-        <Line label="ظهور" value={num(camp.impressions)} />
-      </div>
-      {/* الطلبات الفعلية في المتجر — للمقارنة مع «النتيجة» من Meta */}
-      {camp.realOrders && <RealOrdersBlock orders={camp.realOrders} />}
-      {/* أزرار الإدارة */}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={toggle}
-          disabled={pending}
-          className={`flex-1 h-9 rounded-lg border text-sm font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 ${
-            running
-              ? "border-red-300 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
-              : "border-green-300 dark:border-green-900 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-950/30"
-          }`}
-        >
-          {pending ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : running ? (
-            <>
-              <Pause className="w-4 h-4" /> إيقاف الحملة
-            </>
-          ) : (
-            <>
-              <Play className="w-4 h-4" /> تشغيل الحملة
-            </>
+    <div className="rounded-xl border bg-card overflow-hidden flex flex-col hover:border-primary/40 hover:shadow-md transition-all">
+      {/* شريط علوي بلون حالة الحملة */}
+      <div className={`h-1 shrink-0 ${topBar}`} />
+      <div className="p-4 flex flex-col gap-3 flex-1">
+        {/* الحالة + الهدف */}
+        <div className="flex items-center justify-between gap-2">
+          <StatusBadge status={camp.status} />
+          {objLabel && (
+            <span className="text-[10px] text-muted-foreground rounded-full bg-muted px-2 py-0.5 leading-none shrink-0">
+              {objLabel}
+            </span>
           )}
-        </button>
-        {hasChildren && (
+        </div>
+
+        {/* اسم الحملة (يفتحها في مدير إعلانات Meta) + المنتج المرتبط */}
+        <div className="space-y-1">
+          <a
+            href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${accountId}&selected_campaign_ids=${camp.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group inline-flex items-start gap-1 font-bold text-[15px] leading-snug hover:text-primary"
+            title={`${camp.name} — فتح في مدير الإعلانات`}
+          >
+            <span className="line-clamp-2">{camp.name}</span>
+            <ExternalLink className="w-3 h-3 mt-1 shrink-0 opacity-0 group-hover:opacity-60 transition-opacity" />
+          </a>
+          {camp.productName ? (
+            <p className="text-[11px] text-muted-foreground flex items-start gap-1">
+              <Package className="w-3 h-3 mt-0.5 shrink-0" />
+              <span className="line-clamp-1" title={camp.productName}>{camp.productName}</span>
+              {camp.productAuto && <span className="opacity-60 shrink-0">(تلقائي)</span>}
+            </p>
+          ) : (
+            // بلا منتج = صرف هذه الحملة لا يُنسب لأي منتج في الأرباح. حملات التفاعل
+            // لا تحمل رابط هبوط فلا تُربط تلقائياً — الربط اليدوي من صفحة المصاريف.
+            <Link
+              href="/admin/expenses"
+              className="text-[11px] rounded-md border border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-500 px-2 py-1 flex items-center gap-1 hover:bg-amber-100 dark:hover:bg-amber-950/50"
+              title="اربط الحملة بمنتج من صفحة المصاريف ← حملات الإعلانات"
+            >
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              <span className="flex-1">بلا منتج — صرفها لا يُحتسب في الأرباح</span>
+              <span className="underline shrink-0">اربطها</span>
+            </Link>
+          )}
+          {showVerdict && (
+            <p className={`text-[11px] font-medium flex items-center gap-1 ${verdict.cls}`}>
+              <verdict.Icon className="w-3 h-3 shrink-0" />
+              {verdict.text}
+            </p>
+          )}
+        </div>
+
+        {/* المقارنة الأساسية: نتيجة Meta مقابل الطلبات الفعلية في المتجر */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-lg bg-muted/50 p-2.5 space-y-1">
+            <p className="text-[11px] text-muted-foreground flex items-center gap-1 leading-none whitespace-nowrap">
+              <primary.Icon className="w-3 h-3 shrink-0" />
+              {primary.label}
+            </p>
+            <p className="text-xl font-bold tabular-nums leading-tight">{num(primary.m.count)}</p>
+            <p
+              className={`text-[10px] leading-none ${
+                achieved
+                  ? "text-green-600 dark:text-green-400"
+                  : spendingNoResults
+                    ? "text-amber-600 dark:text-amber-500"
+                    : "text-muted-foreground"
+              }`}
+            >
+              الكلفة <span dir="ltr" className="font-semibold">{cost(primary.m.cost, currency)}</span>
+            </p>
+          </div>
+          <div className="rounded-lg bg-muted/50 p-2.5 space-y-1" title="طلبات المنتج في صفحة الطلبات بحالة الرئيسية أو م: معلق أو م: مكتمل أو م: راجع أو م: استلام مرتجع، المُنشأة في نفس الفترة المختارة.">
+            <p className="text-[11px] text-muted-foreground flex items-center gap-1 leading-none whitespace-nowrap">
+              <ShoppingCart className="w-3 h-3 shrink-0" />
+              طلبات فعلية
+            </p>
+            <p className="text-xl font-bold tabular-nums leading-tight">{realTotal == null ? "—" : num(realTotal)}</p>
+            <p className="text-[10px] text-muted-foreground leading-none">
+              {realTotal == null ? "اربط منتجاً لعدّها" : "في صفحة الطلبات"}
+            </p>
+          </div>
+        </div>
+
+        {/* توزيع الطلبات الفعلية على الحالات */}
+        {camp.realOrders && <RealOrdersBreakdown orders={camp.realOrders} total={realTotal ?? 0} />}
+
+        {/* الصرف والميزانية والظهور */}
+        <div className="grid grid-cols-3 divide-x divide-x-reverse rounded-lg border text-center">
+          <Metric
+            label={camp.budget?.period === "lifetime" ? "ميزانية كلية" : "ميزانية يومية"}
+            value={camp.budget ? money(camp.budget.amount, currency) : "—"}
+          />
+          <Metric label="الصرف" value={money(camp.spend, currency)} />
+          <Metric label="ظهور" value={num(camp.impressions)} />
+        </div>
+
+        {/* أزرار الإدارة */}
+        <div className="flex gap-2 mt-auto">
           <button
             type="button"
-            onClick={() => setOpen((v) => !v)}
-            className="h-9 px-3 rounded-lg border text-xs text-muted-foreground hover:bg-muted flex items-center gap-1"
-            title="المجموعات الإعلانية والإعلانات داخل هذه الحملة"
+            onClick={toggle}
+            disabled={pending}
+            className={`flex-1 h-9 rounded-lg border text-sm font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 ${
+              running
+                ? "border-red-300 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+                : "border-green-300 dark:border-green-900 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-950/30"
+            }`}
           >
-            {open ? (
-              <ChevronUp className="w-3.5 h-3.5" />
+            {pending ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : running ? (
+              <>
+                <Pause className="w-4 h-4" /> إيقاف الحملة
+              </>
             ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
+              <>
+                <Play className="w-4 h-4" /> تشغيل الحملة
+              </>
             )}
-            {childCount}
           </button>
-        )}
-      </div>
+          {hasChildren && (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              className="h-9 px-3 rounded-lg border text-xs text-muted-foreground hover:bg-muted flex items-center gap-1"
+              title="المجموعات الإعلانية والإعلانات داخل هذه الحملة"
+            >
+              {open ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+              {childCount}
+            </button>
+          )}
+        </div>
       {/* التوسيع: المجموعات الإعلانية وإعلاناتها */}
       {open && hasChildren && (
         <div className="border-t pt-3 space-y-3">
@@ -985,6 +1014,7 @@ function CampaignCard({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -1189,83 +1219,40 @@ const REAL_ORDER_STYLES: Record<keyof RealOrders, { label: string; dot: string; 
   returnReceived: { label: "استلام مرتجع", dot: "bg-purple-500", text: "text-purple-700 dark:text-purple-400" },
 };
 
-/**
- * الطلبات الفعلية لمنتج الحملة في صفحة الطلبات — المجموع (للمقارنة مع «النتيجة»
- * من Meta)، وشريط نسب، وقائمة بعدد كل حالة.
- */
-function RealOrdersBlock({ orders }: { orders: RealOrders }) {
-  const total = REAL_ORDER_STATUSES.reduce((sum, key) => sum + orders[key], 0);
+/** توزيع الطلبات الفعلية: شريط نسب ثم شارة لكل حالة فيها طلبات. */
+function RealOrdersBreakdown({ orders, total }: { orders: RealOrders; total: number }) {
+  if (total === 0)
+    return <p className="text-[11px] text-muted-foreground text-center -mt-1">لا طلبات للمنتج في هذه الفترة.</p>;
+  const present = REAL_ORDER_STATUSES.filter((key) => orders[key] > 0);
   return (
-    <div
-      className="rounded-lg border bg-muted/30 p-2.5 space-y-2"
-      title="طلبات المنتج في صفحة الطلبات بحالة الرئيسية أو م: معلق أو م: مكتمل أو م: راجع أو م: استلام مرتجع، المُنشأة في نفس الفترة المختارة. باقي الحالات لا تُعدّ."
-    >
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium flex items-center gap-1.5 self-center">
-          <ShoppingCart className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-          الطلبات الفعلية
-        </span>
-        <span className="whitespace-nowrap">
-          <span className="text-base font-bold tabular-nums">{num(total)}</span>{" "}
-          <span className="text-[11px] text-muted-foreground">طلب</span>
-        </span>
+    <div className="space-y-2 -mt-0.5">
+      <div className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full">
+        {present.map((key) => (
+          <div key={key} className={`${REAL_ORDER_STYLES[key].dot} first:rounded-s-full last:rounded-e-full`} style={{ width: `${(orders[key] / total) * 100}%` }} />
+        ))}
       </div>
-      {/* شريط النسب بين الحالات */}
-      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        {total > 0 &&
-          REAL_ORDER_STATUSES.filter((key) => orders[key] > 0).map((key) => (
-            <div
-              key={key}
-              className={REAL_ORDER_STYLES[key].dot}
-              style={{ width: `${(orders[key] / total) * 100}%` }}
-            />
-          ))}
-      </div>
-      <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
-        {REAL_ORDER_STATUSES.map((key) => {
+      <div className="flex flex-wrap gap-1">
+        {present.map((key) => {
           const st = REAL_ORDER_STYLES[key];
-          const n = orders[key];
           return (
-            <li key={key} className="flex items-center justify-between gap-1.5 text-[11px] min-w-0">
-              <span className="flex items-center gap-1.5 min-w-0 text-muted-foreground">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${n > 0 ? st.dot : "bg-muted-foreground/30"}`} />
-                <span className="truncate">{st.label}</span>
-              </span>
-              <span className={`font-semibold tabular-nums ${n > 0 ? st.text : "text-muted-foreground/50"}`}>{num(n)}</span>
-            </li>
+            <span key={key} className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] leading-none">
+              <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+              <span className="text-muted-foreground">{st.label}</span>
+              <span className={`font-bold tabular-nums ${st.text}`}>{num(orders[key])}</span>
+            </span>
           );
         })}
-      </ul>
+      </div>
     </div>
   );
 }
 
-function Line({
-  label,
-  value,
-  strong,
-  accent,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-  accent?: "ok" | "warn";
-}) {
+/** خانة رقم صغيرة في شريط المقاييس أسفل البطاقة. */
+function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span
-        className={`${strong ? "font-bold text-sm" : "text-xs text-muted-foreground"} ${
-          accent === "ok"
-            ? "text-green-600 dark:text-green-400"
-            : accent === "warn"
-              ? "text-amber-600 dark:text-amber-500"
-              : ""
-        }`}
-        dir="ltr"
-      >
-        {value}
-      </span>
+    <div className="px-1 py-2 min-w-0">
+      <p className="text-[10px] text-muted-foreground leading-none truncate">{label}</p>
+      <p className="text-[13px] font-semibold tabular-nums mt-1 truncate" dir="ltr">{value}</p>
     </div>
   );
 }
