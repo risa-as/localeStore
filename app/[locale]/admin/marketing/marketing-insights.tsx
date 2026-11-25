@@ -610,51 +610,66 @@ function AccountCard({
   const hasMore = campaigns.length > 4;
 
   return (
-    <div className="rounded-2xl border bg-card p-4 sm:p-5 flex flex-col gap-4 h-full">
-      {/* رأس الحساب */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="min-w-0 space-y-1">
+    <div className="rounded-2xl border bg-card overflow-hidden flex flex-col h-full">
+      {/* شريط علوي: أخضر = فيه إعلانات نشطة، أحمر = خطأ في جلب الحساب */}
+      <div
+        className={`h-1 shrink-0 ${
+          acc.error ? "bg-red-500" : acc.activeCount > 0 ? "bg-green-500" : "bg-muted-foreground/25"
+        }`}
+      />
+      <div className="p-4 sm:p-5 flex flex-col gap-4 flex-1">
+      {/* رأس الحساب: الاسم والرقم مقابل صرف الفترة */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-bold text-lg truncate">{acc.name}</h3>
-            {acc.activeCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-green-300 dark:border-green-900 bg-green-50 dark:bg-green-950/30 text-green-700 dark:text-green-400 px-2 py-0.5 text-xs">
-                <Radio className="w-3 h-3" /> {acc.activeCount} نشط
+            <h3 className="font-bold text-lg leading-tight truncate">{acc.name}</h3>
+            {acc.activeCount > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-green-300 dark:border-green-900 bg-green-50 dark:bg-green-950/30 text-green-700 dark:text-green-400 px-2 py-0.5 text-[11px] leading-none">
+                <Radio className="w-3 h-3" /> {num(acc.activeCount)} نشط
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full border bg-muted text-muted-foreground px-2 py-0.5 text-[11px] leading-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50" /> لا إعلانات نشطة
               </span>
             )}
           </div>
-          <p className="text-xs text-muted-foreground" dir="ltr">
+          <p className="text-[11px] text-muted-foreground tabular-nums" dir="ltr">
             {acc.accountId}
           </p>
-          {acc.error && (
-            <p className="text-xs text-red-600 flex items-center gap-1">
-              <AlertTriangle className="w-3 h-3" /> {acc.error}
-            </p>
-          )}
         </div>
         <div className="shrink-0 text-end">
-          <p className="text-2xl font-bold leading-none" dir="ltr">
+          <p className="text-[11px] text-muted-foreground flex items-center justify-end gap-1">
+            <Wallet className="w-3 h-3" /> صرف الفترة
+          </p>
+          <p className="text-2xl font-bold leading-tight tabular-nums mt-1" dir="ltr">
             {money(acc.spend, acc.currency)}
           </p>
-          <p className="text-xs text-muted-foreground mt-1.5">صرف الفترة</p>
         </div>
       </div>
+      {acc.error && (
+        <p className="text-xs rounded-lg border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400 px-2.5 py-1.5 flex items-start gap-1.5">
+          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {acc.error}
+        </p>
+      )}
 
-      {/* مقاييس الحساب — شرائح مدمجة */}
-      <div className="flex flex-wrap gap-2">
-        <SummaryChip
-          icon={<ShoppingBag className="w-3.5 h-3.5" />}
-          label="كلفة الشراء"
-          value={cost(acc.purchase.cost, acc.currency)}
-          sub={`${num(acc.purchase.count)} شراء`}
+      {/* نتائج Meta للحساب — بنفس خانات بطاقة الحملة */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <ResultTile
+          Icon={ShoppingBag}
+          label="شراء Meta"
+          value={num(acc.purchase.count)}
+          sub={cost(acc.purchase.cost, acc.currency)}
+          ok={acc.purchase.count > 0}
         />
-        <SummaryChip
-          icon={<MessageCircle className="w-3.5 h-3.5" />}
-          label="كلفة الرسالة"
-          value={cost(acc.message.cost, acc.currency)}
-          sub={`${num(acc.message.count)} محادثة`}
+        <ResultTile
+          Icon={MessageCircle}
+          label="محادثات Meta"
+          value={num(acc.message.count)}
+          sub={cost(acc.message.cost, acc.currency)}
+          ok={acc.message.count > 0}
         />
-        <SummaryChip label="ظهور" value={num(acc.impressions)} />
-        <SummaryChip label="وصول" value={num(acc.reach)} />
+        <ResultTile label="ظهور" value={num(acc.impressions)} />
+        <ResultTile label="وصول" value={num(acc.reach)} />
       </div>
 
       {/* بطاقات الحملات — الوحدة التي يديرها المالك؛ كل بطاقة توسّع لعرض
@@ -703,35 +718,37 @@ function AccountCard({
               : "لا إعلانات بصرف في هذه الفترة."}
         </div>
       )}
+      </div>
     </div>
   );
 }
 
-function SummaryChip({
-  icon,
+/** خانة نتيجة في رأس الحساب — رقم كبير وتحته الكلفة (خضراء عند وجود نتائج). */
+function ResultTile({
+  Icon,
   label,
   value,
   sub,
+  ok,
 }: {
-  icon?: React.ReactNode;
+  Icon?: React.ComponentType<{ className?: string }>;
   label: string;
   value: string;
   sub?: string;
+  ok?: boolean;
 }) {
   return (
-    <div className="rounded-lg border bg-muted/30 px-3 py-2 flex items-center gap-2">
-      {icon && <span className="text-muted-foreground shrink-0">{icon}</span>}
-      <div className="leading-tight">
-        <p className="text-[11px] text-muted-foreground">{label}</p>
-        <p className="text-sm font-bold" dir="ltr">
-          {value}
-          {sub && (
-            <span className="text-[11px] font-normal text-muted-foreground ms-1">
-              ({sub})
-            </span>
-          )}
+    <div className="rounded-lg bg-muted/50 p-2.5 space-y-1 min-w-0">
+      <p className="text-[11px] text-muted-foreground flex items-center gap-1 leading-none whitespace-nowrap">
+        {Icon && <Icon className="w-3 h-3 shrink-0" />}
+        {label}
+      </p>
+      <p className="text-xl font-bold tabular-nums leading-tight truncate">{value}</p>
+      {sub !== undefined && (
+        <p className={`text-[10px] leading-none ${ok ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}`}>
+          الكلفة <span dir="ltr" className="font-semibold">{sub}</span>
         </p>
-      </div>
+      )}
     </div>
   );
 }
