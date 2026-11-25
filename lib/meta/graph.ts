@@ -66,13 +66,13 @@ export async function graphGet<T = Record<string, unknown>>(
 }
 
 /** Follow Graph cursors without fetching (or returning) token-bearing next URLs. */
-export async function graphGetAll<T>(path: string, token: string, params?: Record<string, string | undefined>): Promise<T[]> {
+export async function graphGetAll<T>(path: string, token: string, params?: Record<string, string | undefined>, pageSize = "100"): Promise<T[]> {
   const items: T[] = [];
   const seen = new Set<string>();
   let after: string | undefined;
   do {
     const result = await graphGet<{ data?: T[]; paging?: { next?: string; cursors?: { after?: string } } }>(
-      path, token, { ...params, limit: "100", after });
+      path, token, { ...params, limit: pageSize, after });
     items.push(...(result.data ?? []));
     if (!result.paging?.next) return items;
     after = result.paging.cursors?.after;

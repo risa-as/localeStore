@@ -1,4 +1,4 @@
-import { graphGet, graphPost } from "./graph";
+import { graphGet, graphGetAll, graphPost } from "./graph";
 import { currencyOffset } from "./ads";
 
 /**
@@ -219,29 +219,28 @@ async function getAccountAds(
 ): Promise<AdInsightRow[]> {
   const params: Record<string, string | undefined> = {
     fields: `adset_id,name,effective_status,adset{daily_budget,lifetime_budget},campaign{objective,daily_budget,lifetime_budget},insights.${timeExpansion(period)}{spend,actions,cost_per_action_type,impressions,reach}`,
-    limit: "50",
   };
   if (activeOnly)
     params.filtering = JSON.stringify([
       { field: "effective_status", operator: "IN", value: ["ACTIVE"] },
     ]);
-  const j = await graphGet<{
-    data?: {
-      id: string;
-      adset_id?: string;
-      name?: string;
-      effective_status?: string;
-      adset?: { daily_budget?: string; lifetime_budget?: string };
-      campaign?: {
-        objective?: string;
-        daily_budget?: string;
-        lifetime_budget?: string;
-      };
-      insights?: { data?: Raw[] };
-    }[];
-  }>(`${actId}/ads`, token, params);
+  // كل الصفحات: الصفحة الأولى وحدها (50) كانت تُسقط إعلانات الحسابات الكبيرة
+  // وصرفها ونتائجها من بطاقات الحملات. 50 لكل صفحة لأن insights المتداخلة ثقيلة.
+  const data = await graphGetAll<{
+    id: string;
+    adset_id?: string;
+    name?: string;
+    effective_status?: string;
+    adset?: { daily_budget?: string; lifetime_budget?: string };
+    campaign?: {
+      objective?: string;
+      daily_budget?: string;
+      lifetime_budget?: string;
+    };
+    insights?: { data?: Raw[] };
+  }>(`${actId}/ads`, token, params, "50");
   const offset = currencyOffset(currency);
-  const ads = (j.data ?? []).map((ad) => {
+  const ads = data.map((ad) => {
     const r = ad.insights?.data?.[0];
     return {
       id: ad.id,
@@ -261,37 +260,25 @@ async function getAccountAds(
 }
 
 /** ملخصات كل حملات الحساب — مبنيّة من إعلاناتها (المصدر الموثوق للمطابقة). */
-async function getCampaignSummaries(
-  actId: string,
-  token: string,
-  currency: string,
-  period: InsightsPeriod,
-  activeOnly: boolean,
-): Promise<
-  Map<
-    string,
-    {
-      spend: number;
-      impressions: number;
-      purchase: InsightMetric;
-      message: InsightMetric;
-    }
-  >
+function getCampaignSummaries(
+  ads: AdInsightRow[],
+  adsets: { id: string; campaign_id?: string }[],
+): Map<
+  string,
+  {
+    spend: number;
+    impressions: number;
+    purchase: InsightMetric;
+    message: InsightMetric;
+  }
 > {
   // ملاحظة تشخيصية (تم التحقق مباشرة من Graph): نداء insights level=campaign
   // على هذا الحساب لا يُرجع campaign_id في صفوفه — ففشلت المطابقة وبقي صرف
   // الحملات صفراً. الحل: نجمع insights مستوى الإعلان (من /ads حيث campaign
   // ظاهر) ونجمّعها يدوياً تحت حملاتها عبر خريطة المجموعات → الحملة.
-  const [ads, adsetsRes] = await Promise.all([
-    getAccountAds(actId, token, currency, period, activeOnly),
-    graphGet<{ data?: { id: string; campaign_id?: string }[] }>(
-      `${actId}/adsets`,
-      token,
-      { fields: "campaign_id", limit: "250" },
-    ),
-  ]);
+  // (تُمرَّر الإعلانات والمجموعات المجلوبة مرة واحدة في getAccountCampaigns.)
   const adsetToCampaign = new Map<string, string>();
-  for (const s of adsetsRes.data ?? []) {
+  for (const s of adsets) {
     if (s.campaign_id) adsetToCampaign.set(s.id, s.campaign_id);
   }
   const map = new Map<
@@ -339,35 +326,31 @@ export async function getAccountCampaigns(
   const offset = currencyOffset(currency);
   const campParams: Record<string, string | undefined> = {
     fields: "name,effective_status,objective,daily_budget,lifetime_budget",
-    limit: "100",
   };
   if (activeOnly)
     campParams.filtering = JSON.stringify([
       { field: "effective_status", operator: "IN", value: ["ACTIVE"] },
     ]);
-  const [campsRes, adsetsRes, ads, sums] = await Promise.all([
-    graphGet<{
-      data?: {
-        id: string;
-        name?: string;
-        effective_status?: string;
-        objective?: string;
-        daily_budget?: string;
-        lifetime_budget?: string;
-      }[];
+  // كل الصفحات من Meta (الحملات والمجموعات والإعلانات) — الاكتفاء بالصفحة الأولى
+  // كان يُسقط ما زاد عن الحد في الحسابات الكبيرة.
+  const [campsData, adsetsData, ads] = await Promise.all([
+    graphGetAll<{
+      id: string;
+      name?: string;
+      effective_status?: string;
+      objective?: string;
+      daily_budget?: string;
+      lifetime_budget?: string;
     }>(`${actId}/campaigns`, token, campParams),
-    graphGet<{
-      data?: {
-        id: string;
-        campaign_id?: string;
-        name?: string;
-        effective_status?: string;
-        daily_budget?: string;
-        lifetime_budget?: string;
-      }[];
+    graphGetAll<{
+      id: string;
+      campaign_id?: string;
+      name?: string;
+      effective_status?: string;
+      daily_budget?: string;
+      lifetime_budget?: string;
     }>(`${actId}/adsets`, token, {
       fields: "campaign_id,name,effective_status,daily_budget,lifetime_budget",
-      limit: "250",
       ...(activeOnly
         ? {
             filtering: JSON.stringify([
@@ -377,10 +360,12 @@ export async function getAccountCampaigns(
         : {}),
     }),
     getAccountAds(actId, token, currency, period, activeOnly),
-    getCampaignSummaries(actId, token, currency, period, activeOnly),
   ]);
+  // ملخص الحملة من إعلاناتها؛ المجموعات هنا قد تكون مفلترة (activeOnly) لكن
+  // الإعلانات مفلترة بنفس الشرط فتبقى المطابقة صحيحة.
+  const sums = getCampaignSummaries(ads, adsetsData);
 
-  const camps = (campsRes.data ?? []).filter(
+  const camps = campsData.filter(
     (c) => c.effective_status !== "ARCHIVED" && c.effective_status !== "DELETED",
   );
 
@@ -404,7 +389,7 @@ export async function getAccountCampaigns(
 
   // تجميع المجموعات الإعلانية تحت حملاتها ثم توزيع الإعلانات عليها.
   const setsByCampaign = new Map<string, AdSetRow[]>();
-  for (const a of adsetsRes.data ?? []) {
+  for (const a of adsetsData) {
     if (!a.campaign_id) continue;
     const list = setsByCampaign.get(a.campaign_id) ?? [];
     list.push({
@@ -567,16 +552,18 @@ export async function getAccountInsight(
   activeOnly: boolean,
 ): Promise<AccountInsight> {
   try {
-    const [sum, campaigns] = await Promise.all([
-      getAccountSummary(acc.id, token, period),
-      getAccountCampaigns(
-        acc.id,
-        token,
-        acc.currency,
-        period,
-        activeOnly,
-      ),
-    ]);
+    const fetchAll = () =>
+      Promise.all([
+        getAccountSummary(acc.id, token, period),
+        getAccountCampaigns(acc.id, token, acc.currency, period, activeOnly),
+      ]);
+    // خطأ Meta العابر («An unexpected error… retry later») كان يُسقط حساباً كاملاً
+    // من الصفحة وأعداده — نعيد المحاولة مرة واحدة بعد مهلة قصيرة.
+    const [sum, campaigns] = await fetchAll().catch(async (e: Error) => {
+      if (!/retry|temporar|unexpected/i.test(e.message)) throw e;
+      await new Promise((r) => setTimeout(r, 1500));
+      return fetchAll();
+    });
     const ads = campaigns.flatMap((c) => c.ads);
     return {
       ...acc,
