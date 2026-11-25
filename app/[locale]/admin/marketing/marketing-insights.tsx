@@ -85,6 +85,11 @@ const STATUS_AR: Record<string, string> = {
 export type HealthFilter = "all" | "active" | "attention" | "rejected" | "paused";
 export type InsightsHealth = "running" | "problem" | "idle" | null;
 
+/** حملة موقوفة لم تصرف شيئاً في الفترة — كل إعلاناتها موقوفة (أو بلا إعلانات). */
+function isIdleCampaign(c: CampaignRow): boolean {
+  return c.spend === 0 && c.ads.every((ad) => bucketOf(ad.status) === "paused");
+}
+
 export function bucketOf(status: string): Exclude<HealthFilter, "all"> {
   if (status === "ACTIVE") return "active";
   if (status === "DISAPPROVED") return "rejected";
@@ -199,6 +204,7 @@ export default function InsightsPanel({
   const [since, setSince] = useState("");
   const [until, setUntil] = useState("");
   const [activeOnly, setActiveOnly] = useState(false);
+  const [showIdle, setShowIdle] = useState(false);
   const [data, setData] = useState<AdInsightsResult | null>(null);
   const [loadedPeriod, setLoadedPeriod] = useState<InsightsPeriod>({ datePreset: "last_30d" });
   const onLinked = useCallback(
@@ -296,16 +302,30 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
     : a.ads;
 }
 
+  // الحملات الموقوفة التي لم تصرف شيئاً في الفترة تُخفى افتراضياً: بطاقات صفرية
+  // لا تضيف معلومة. تبقى الحملة ظاهرة إن صرفت، أو فيها إعلان نشط أو مرفوض أو
+  // يحتاج انتباهاً — كي لا تختفي حملة بدأت للتو أو مشكلة تحتاج حلاً.
+  const scoped = useMemo(() => {
+    if (!data?.ok) return { accounts: [] as { acc: AccountInsight; campaigns: CampaignRow[]; allAds: AdInsightRow[] }[], hidden: 0 };
+    let hidden = 0; // عدد الحملات الخاملة (مخفية أو ظاهرة بطلب المالك)
+    const accounts = data.accounts.map((acc) => {
+      if (acc.campaigns.length === 0) return { acc, campaigns: acc.campaigns, allAds: acc.ads };
+      const live = acc.campaigns.filter((c) => !isIdleCampaign(c));
+      hidden += acc.campaigns.length - live.length;
+      const campaigns = showIdle ? acc.campaigns : live;
+      return { acc, campaigns, allAds: campaigns.flatMap((c) => c.ads) };
+    });
+    return { accounts, hidden };
+  }, [data, showIdle]);
+
   // تصفية الحسابات حسب تصنيف الحالة المختار (مع إبقاء الحساب الذي أرجع خطأً ظاهراً).
   const visibleAccounts = useMemo(() => {
-    if (!data?.ok) return [];
-    return data.accounts
-      .map((acc) => {
-        const allAds = countAllAds(acc);
+    return scoped.accounts
+      .map(({ acc, campaigns: kept, allAds }) => {
         const campaigns =
           healthFilter === "all"
-            ? acc.campaigns
-            : acc.campaigns
+            ? kept
+            : kept
                 .map((c) => ({
                   ...c,
                   ads: c.ads.filter(
@@ -332,7 +352,7 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
         };
       })
       .filter((x) => !!x.acc.error || x.ads.length > 0);
-  }, [data, healthFilter]);
+  }, [scoped, healthFilter]);
 
   // عدّادات الشرائح من البيانات الحالية.
   const bucketCounts = useMemo(() => {
@@ -343,14 +363,13 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
       rejected: 0,
       paused: 0,
     };
-    if (data?.ok)
-      for (const a of data.accounts)
-        for (const ad of countAllAds(a)) {
-          c[bucketOf(ad.status)] += 1;
-          c.all += 1;
-        }
+    for (const a of scoped.accounts)
+      for (const ad of a.allAds) {
+        c[bucketOf(ad.status)] += 1;
+        c.all += 1;
+      }
     return c;
-  }, [data]);
+  }, [scoped]);
 
   // نبضة عامة تُعرض كنقطة على تبويب «الأداء» أينما كان المالك في الصفحة.
   const health: InsightsHealth = useMemo(() => {
@@ -499,6 +518,22 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
                   );
                 })}
               </div>
+              {scoped.hidden > 0 && (
+                <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    {showIdle
+                      ? `تظهر ${num(scoped.hidden)} حملة موقوفة بلا صرف في هذه الفترة.`
+                      : `أُخفيت ${num(scoped.hidden)} حملة موقوفة بلا صرف في هذه الفترة.`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowIdle((v) => !v)}
+                    className="underline font-medium text-foreground/80 hover:text-foreground"
+                  >
+                    {showIdle ? "إخفاؤها" : "إظهارها"}
+                  </button>
+                </p>
+              )}
             </div>
           )}
         </div>
