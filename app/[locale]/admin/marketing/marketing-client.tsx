@@ -163,7 +163,8 @@ export default function MarketingClient({
         <NotConnected pending={pending} />
       ) : (
         <>
-          <section aria-label="الحسابات المختارة للتسويق" className="rounded-[10px] border bg-card p-3 sm:p-4">
+          <section aria-label="الحسابات المختارة للتسويق" className="rounded-b-xl border bg-card overflow-hidden p-3 sm:p-4">
+            <div className="-mx-3 -mt-3 mb-3 h-1 bg-primary/70 sm:-mx-4 sm:-mt-4" />
             <div className="mb-3 flex items-center justify-between gap-3">
               <p className="text-xs font-semibold text-muted-foreground">النشر والإعلانات باستخدام</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => setTab("connection")} className="h-7 gap-1.5 px-2 text-xs">
@@ -339,7 +340,7 @@ function AssetSummary({ label, value, icon }: { label: string; value: string; ic
   return <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 rounded-[10px] bg-muted/35 px-3 py-2.5">
     <span className="row-span-2 shrink-0 text-muted-foreground" aria-hidden="true">{icon}</span>
     <dt className="text-[11px] text-muted-foreground">{label}</dt>
-    <dd className="mt-0.5 truncate text-sm font-semibold" title={value}>{value}</dd>
+    <dd className="mt-0.5 truncate text-sm font-semibold" title={value}><bdi>{value}</bdi></dd>
   </div>;
 }
 

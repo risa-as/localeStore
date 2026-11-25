@@ -21,7 +21,6 @@ import {
   Facebook,
   Instagram,
   Loader2,
-  Megaphone,
   Send,
   Trash2,
   X,
@@ -188,31 +187,9 @@ export default function PublishPanel({
 
   return (
     <div className="space-y-6">
-      {/* الحالة */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <Chip
-          on={feed.ready.facebook}
-          title="صفحة فيسبوك"
-          label={feed.selected.pageName || "لا صفحة"}
-          icon={<Facebook className="w-3.5 h-3.5" />}
-        />
-        <Chip
-          on={feed.ready.instagram}
-          title="إنستغرام"
-          label={feed.selected.igUsername ? `@${feed.selected.igUsername}` : "لا إنستغرام"}
-          icon={<Instagram className="w-3.5 h-3.5" />}
-        />
-        <Chip
-          on={feed.ready.ads}
-          title="الحساب الإعلاني"
-          label={feed.selected.adAccountName || "لا حساب إعلاني"}
-          icon={<Megaphone className="w-3.5 h-3.5" />}
-        />
-      </div>
-
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* المؤلّف */}
-      <div className="min-w-0 rounded-xl border bg-card overflow-hidden p-4 space-y-4">
+      <div className="min-w-0 rounded-b-xl border bg-card overflow-hidden p-4 space-y-4">
         <div className="-mx-4 -mt-4 h-1 bg-primary/70" />
         <CardTitle icon={<Send className="w-4 h-4" />} title="منشور جديد" description="انشر على فيسبوك وإنستغرام معاً" />
 
@@ -429,7 +406,7 @@ export default function PublishPanel({
       </div>
 
       {/* المنشورات */}
-      <div className="min-w-0 space-y-3 rounded-xl border bg-card overflow-hidden p-4">
+      <div className="min-w-0 space-y-3 rounded-b-xl border bg-card overflow-hidden p-4">
         <div className="-mx-4 -mt-4 h-1 bg-primary/70" />
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <CardTitle icon={<FileText className="w-4 h-4" />} title="المنشورات" count={feed.posts.length} />
@@ -608,38 +585,6 @@ function UploadSpinner({ pct }: { pct: number }) {
   );
 }
 
-/** خانة حالة الربط (فيسبوك/إنستغرام/الحساب الإعلاني) — شريط أخضر عند الجاهزية. */
-function Chip({
-  on,
-  title,
-  label,
-  icon,
-}: {
-  on: boolean;
-  title: string;
-  label: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div className="rounded-lg border bg-card overflow-hidden min-w-0">
-      <div className={`h-0.5 ${on ? "bg-green-500" : "bg-muted-foreground/25"}`} />
-      <div className="px-3 py-2 flex items-center gap-2.5">
-        <span
-          className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
-            on ? "bg-green-50 dark:bg-green-950/40 text-green-700 dark:text-green-400" : "bg-muted text-muted-foreground"
-          }`}
-        >
-          {icon}
-        </span>
-        <div className="min-w-0">
-          <p className="text-[11px] text-muted-foreground leading-none">{title}</p>
-          <p className={`text-sm font-semibold mt-1 truncate ${on ? "" : "text-muted-foreground"}`}><bdi>{label}</bdi></p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** عنوان بطاقة: أيقونة في مربع ملوّن + عنوان + وصف أو عدد. */
 function CardTitle({
   icon,
@@ -754,7 +699,7 @@ function PostRow({
   const moreLaunches = post.launches.length - 1;
   return (
     <div
-      className={`rounded-lg border bg-card overflow-hidden transition-all ${
+      className={`rounded-b-lg border bg-card overflow-hidden transition-all ${
         checked ? "border-primary/60 ring-1 ring-primary/30" : "hover:shadow-sm"
       }`}
     >
@@ -967,7 +912,7 @@ function BoostDialog({
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-xl border w-full max-w-md overflow-hidden p-5 space-y-4 shadow-xl"
+        className="bg-card rounded-b-xl border w-full max-w-md overflow-hidden p-5 space-y-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
         dir="rtl"
       >

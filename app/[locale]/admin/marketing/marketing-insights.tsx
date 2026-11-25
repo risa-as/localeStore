@@ -357,7 +357,7 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
   return (
     <div className="space-y-5">
       {/* ── شريط الفلاتر: الفترة ثم الحالة ── */}
-      <div className="rounded-xl border bg-card overflow-hidden">
+      <div className="rounded-b-xl border bg-card overflow-hidden">
         <div className="h-1 bg-primary/70" />
         <div className="p-4 space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -468,7 +468,7 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
       {!data && pending && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-hidden>
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="rounded-xl border bg-card overflow-hidden">
+            <div key={i} className="rounded-b-xl border bg-card overflow-hidden">
               <div className="h-1 bg-muted" />
               <div className="p-3.5 space-y-2 animate-pulse">
                 <div className="h-3 w-20 rounded bg-muted" />
@@ -518,7 +518,7 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
 
       {/* ── الحالات ── */}
       {data && !data.ok && (
-        <div className="rounded-xl border border-red-300 dark:border-red-900 bg-card overflow-hidden">
+        <div className="rounded-b-xl border border-red-300 dark:border-red-900 bg-card overflow-hidden">
           <div className="h-1 bg-red-500" />
           <div className="p-4 text-sm text-red-700 dark:text-red-400 flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-full bg-red-50 dark:bg-red-950/40 flex items-center justify-center shrink-0">
@@ -595,7 +595,7 @@ function StatCard({
   ok?: boolean;
 }) {
   return (
-    <div className="rounded-xl border bg-card overflow-hidden flex flex-col">
+    <div className="rounded-b-xl border bg-card overflow-hidden flex flex-col">
       <div className={`h-1 shrink-0 ${stripe}`} />
       <div className="p-3.5 space-y-1.5">
         <p className="text-xs text-muted-foreground flex items-center gap-1.5 leading-none">
@@ -636,7 +636,7 @@ function HealthChip({
       type="button"
       onClick={onClick}
       aria-pressed={on}
-      className={`rounded-lg border overflow-hidden text-start transition-all ${
+      className={`rounded-b-lg border overflow-hidden text-start transition-all ${
         on ? onCls : "bg-card hover:bg-muted/50 hover:border-foreground/20"
       } ${count === 0 && !on ? "opacity-60" : ""}`}
     >
@@ -699,7 +699,7 @@ function AccountCard({
   const hasMore = campaigns.length > 4;
 
   return (
-    <div className="rounded-2xl border bg-card overflow-hidden flex flex-col h-full">
+    <div className="rounded-b-2xl border bg-card overflow-hidden flex flex-col h-full">
       {/* شريط علوي: أخضر = فيه إعلانات نشطة، أحمر = خطأ في جلب الحساب */}
       <div
         className={`h-1 shrink-0 ${
@@ -956,7 +956,7 @@ function CampaignCard({
     });
 
   return (
-    <div className="rounded-xl border bg-card overflow-hidden flex flex-col hover:border-primary/40 hover:shadow-md transition-all">
+    <div className="rounded-b-xl border bg-card overflow-hidden flex flex-col hover:border-primary/40 hover:shadow-md transition-all">
       {/* شريط علوي بلون حالة الحملة */}
       <div className={`h-1 shrink-0 ${topBar}`} />
       <div className="p-4 flex flex-col gap-3 flex-1">
@@ -1268,7 +1268,7 @@ function AdMiniCard({
     });
 
   return (
-    <div className="rounded-lg border bg-card overflow-hidden flex flex-col">
+    <div className="rounded-b-lg border bg-card overflow-hidden flex flex-col">
       {/* شريط علوي بلون حالة الإعلان — كبطاقة الحملة */}
       <div className={`h-0.5 shrink-0 ${topBar}`} />
       <div className="p-2.5 flex flex-col gap-2">

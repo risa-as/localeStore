@@ -212,19 +212,6 @@ export default function AdsPanel({ data }: { data: AdsData }) {
 
   return (
     <div className="space-y-5 w-full">
-      <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-lg bg-muted/50 px-3 py-2 min-w-0">
-          <p className="text-[11px] text-muted-foreground flex items-center gap-1 leading-none">
-            <Target className="w-3 h-3" /> الحساب الإعلاني
-          </p>
-          <p className="text-sm font-semibold mt-1 truncate">{data.adAccountName}</p>
-        </div>
-        <div className="rounded-lg bg-muted/50 px-3 py-2 min-w-0">
-          <p className="text-[11px] text-muted-foreground leading-none">صفحة فيسبوك</p>
-          <p className="text-sm font-semibold mt-1 truncate">{data.pageName}</p>
-        </div>
-      </div>
-
       {/* ── هدف الحملة ── */}
       <Section icon={<Target className="w-4 h-4" />} title="هدف الحملة">
         <Segmented className="w-fit">
@@ -634,7 +621,7 @@ export default function AdsPanel({ data }: { data: AdsData }) {
               return (
                 <div
                   key={l.id}
-                  className={`rounded-lg border bg-card overflow-hidden flex flex-col transition-all ${
+                  className={`rounded-b-lg border bg-card overflow-hidden flex flex-col transition-all ${
                     checked ? "border-primary/60 ring-1 ring-primary/30" : "hover:shadow-sm"
                   }`}
                 >

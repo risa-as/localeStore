@@ -22,7 +22,7 @@ export function MarketingSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border bg-card overflow-hidden">
+    <div className="rounded-b-xl border bg-card overflow-hidden">
       <div className={`h-1 ${stripe}`} />
       <div className="p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
