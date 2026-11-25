@@ -94,7 +94,7 @@ export async function getAdInsights(input: {
   } catch {
     campaignProducts = null; // الفشل غير حاجز — الأداء يعمل بلا أسماء المنتجات
   }
-  // الطلبات الفعلية لكل منتج (الرئيسية/معلق/مكتمل/راجع) في نفس أيام الفترة (بتوقيت بغداد).
+  // الطلبات الفعلية لكل منتج (الرئيسية/معلق/مكتمل/راجع/استلام مرتجع) في نفس أيام الفترة (بتوقيت بغداد).
   let realOrders: Map<string, RealOrders> | null = null;
   if (campaignProducts?.size) {
     try {
@@ -148,10 +148,10 @@ export async function getAdInsights(input: {
   };
 }
 
-const emptyRealOrders = (): RealOrders => ({ home: 0, pending: 0, completed: 0, returned: 0 });
+const emptyRealOrders = (): RealOrders => ({ home: 0, pending: 0, completed: 0, returned: 0, returnReceived: 0 });
 
 /**
- * عدد الطلبات غير المؤرشفة لكل منتج حسب الحالة (الرئيسية، م: معلق، م: مكتمل، م: راجع)،
+ * عدد الطلبات غير المؤرشفة لكل منتج حسب الحالة (الرئيسية، م: معلق، م: مكتمل، م: راجع، م: استلام مرتجع)،
  * المُنشأة داخل الفترة. الطلب يُعدّ مرة واحدة لكل منتج فيه.
  */
 async function countRealOrders(productIds: string[], period: InsightsPeriod): Promise<Map<string, RealOrders>> {

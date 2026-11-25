@@ -49,7 +49,7 @@ export type AdSetRow = {
 };
 
 /** الحالات التي تُعدّ «طلبات فعلية» في بطاقة الحملة، بترتيب العرض. */
-export const REAL_ORDER_STATUSES = ["home", "pending", "completed", "returned"] as const;
+export const REAL_ORDER_STATUSES = ["home", "pending", "completed", "returned", "returnReceived"] as const;
 export type RealOrders = Record<(typeof REAL_ORDER_STATUSES)[number], number>;
 
 /** بطاقة الحملة — الوحدة التي يديرها المالك في مدير إعلانات Meta. */
@@ -72,7 +72,7 @@ export type CampaignRow = {
   productAuto?: boolean;
   /**
    * الطلبات الفعلية للمنتج المرتبط (غير مؤرشفة) المُنشأة في نفس الفترة، حسب الحالة
-   * (الرئيسية، م: معلق، م: مكتمل، م: راجع) — للمقارنة مع عمليات الشراء التي تعدّها Meta.
+   * (الرئيسية، م: معلق، م: مكتمل، م: راجع، م: استلام مرتجع) — للمقارنة مع عمليات الشراء التي تعدّها Meta.
    * undefined = بلا منتج أو تعذّر العدّ.
    */
   realOrders?: RealOrders;

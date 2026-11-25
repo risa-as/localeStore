@@ -1181,48 +1181,61 @@ function AdMiniCard({
   );
 }
 
-const REAL_ORDER_TILES: Record<keyof RealOrders, { label: string; cls: string }> = {
-  home: { label: "الرئيسية", cls: "text-sky-700 dark:text-sky-400" },
-  pending: { label: "معلق", cls: "text-amber-700 dark:text-amber-500" },
-  completed: { label: "مكتمل", cls: "text-green-700 dark:text-green-400" },
-  returned: { label: "راجع", cls: "text-red-600 dark:text-red-400" },
+const REAL_ORDER_STYLES: Record<keyof RealOrders, { label: string; dot: string; text: string }> = {
+  home: { label: "الرئيسية", dot: "bg-sky-500", text: "text-sky-700 dark:text-sky-400" },
+  pending: { label: "معلق", dot: "bg-amber-500", text: "text-amber-700 dark:text-amber-500" },
+  completed: { label: "مكتمل", dot: "bg-green-500", text: "text-green-700 dark:text-green-400" },
+  returned: { label: "راجع", dot: "bg-red-500", text: "text-red-600 dark:text-red-400" },
+  returnReceived: { label: "استلام مرتجع", dot: "bg-purple-500", text: "text-purple-700 dark:text-purple-400" },
 };
 
 /**
- * الطلبات الفعلية لمنتج الحملة في صفحة الطلبات — مجموعها بجانب عمليات الشراء في
- * Meta، وتحته خانة لكل حالة.
+ * الطلبات الفعلية لمنتج الحملة في صفحة الطلبات — المجموع (للمقارنة مع «النتيجة»
+ * من Meta)، وشريط نسب، وقائمة بعدد كل حالة.
  */
 function RealOrdersBlock({ orders }: { orders: RealOrders }) {
   const total = REAL_ORDER_STATUSES.reduce((sum, key) => sum + orders[key], 0);
   return (
     <div
-      className="rounded-lg border bg-muted/30 p-2 space-y-2"
-      title="طلبات المنتج في صفحة الطلبات بحالة «الرئيسية» أو «م: معلق» أو «م: مكتمل» أو «م: راجع»، المُنشأة في نفس الفترة المختارة. باقي الحالات لا تُعدّ."
+      className="rounded-lg border bg-muted/30 p-2.5 space-y-2"
+      title="طلبات المنتج في صفحة الطلبات بحالة الرئيسية أو م: معلق أو م: مكتمل أو م: راجع أو م: استلام مرتجع، المُنشأة في نفس الفترة المختارة. باقي الحالات لا تُعدّ."
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium flex items-center gap-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs font-medium flex items-center gap-1.5 self-center">
           <ShoppingCart className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
           الطلبات الفعلية
         </span>
-        <span className="text-sm">
-          <span className="font-bold tabular-nums">{num(total)}</span>{" "}
-          <span className="text-xs text-muted-foreground">طلب</span>
+        <span className="whitespace-nowrap">
+          <span className="text-base font-bold tabular-nums">{num(total)}</span>{" "}
+          <span className="text-[11px] text-muted-foreground">طلب</span>
         </span>
       </div>
-      <div className="grid grid-cols-4 gap-1">
+      {/* شريط النسب بين الحالات */}
+      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        {total > 0 &&
+          REAL_ORDER_STATUSES.filter((key) => orders[key] > 0).map((key) => (
+            <div
+              key={key}
+              className={REAL_ORDER_STYLES[key].dot}
+              style={{ width: `${(orders[key] / total) * 100}%` }}
+            />
+          ))}
+      </div>
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
         {REAL_ORDER_STATUSES.map((key) => {
-          const tile = REAL_ORDER_TILES[key];
+          const st = REAL_ORDER_STYLES[key];
           const n = orders[key];
           return (
-            <div key={key} className="rounded-md border bg-background px-1 py-1 text-center">
-              <div className={`text-sm font-bold tabular-nums leading-tight ${n > 0 ? tile.cls : "text-muted-foreground/50"}`}>
-                {num(n)}
-              </div>
-              <div className="text-[10px] text-muted-foreground leading-tight truncate">{tile.label}</div>
-            </div>
+            <li key={key} className="flex items-center justify-between gap-1.5 text-[11px] min-w-0">
+              <span className="flex items-center gap-1.5 min-w-0 text-muted-foreground">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${n > 0 ? st.dot : "bg-muted-foreground/30"}`} />
+                <span className="truncate">{st.label}</span>
+              </span>
+              <span className={`font-semibold tabular-nums ${n > 0 ? st.text : "text-muted-foreground/50"}`}>{num(n)}</span>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </div>
   );
 }
