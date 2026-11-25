@@ -66,6 +66,11 @@ export type CampaignRow = {
   productName?: string | null;
   /** true = ربط تلقائي من إطلاقات النظام. */
   productAuto?: boolean;
+  /**
+   * طلبات المنتج المرتبط في «الرئيسية» (غير مؤرشفة) المُنشأة في نفس الفترة —
+   * للمقارنة مع عمليات الشراء التي تعدّها Meta. undefined = بلا منتج أو تعذّر العدّ.
+   */
+  homeOrders?: number;
 };
 
 export type AccountInsight = {

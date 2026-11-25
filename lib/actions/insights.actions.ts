@@ -11,6 +11,7 @@ import {
   type AdInsightsResult,
   type InsightsPeriod,
 } from "@/lib/meta/insights";
+import { insightsPeriodRange } from "@/lib/meta/insights-period";
 
 async function requireAdmin() {
   await requireAdministrator();
@@ -70,7 +71,7 @@ export async function getAdInsights(input: {
 
   // إثراء الحملات بالمنتج المرتبط (ربط يدوي CampaignProductMap أو إطلاقات النظام
   // عبر destinationUrl/SocialPost) — لرؤية ROI لكل حملة-منتج في تبويب الأداء.
-  let campaignProducts: Map<string, { name: string; auto: boolean }> | null = null;
+  let campaignProducts: Map<string, { productId: string; name: string; auto: boolean }> | null = null;
   try {
     const { buildCampaignProductMap } = await import("@/lib/meta/adspend");
     const resolve = await buildCampaignProductMap();
@@ -86,10 +87,19 @@ export async function getAdInsights(input: {
     for (const [campaignId, v] of resolve) {
       const name = nameOf.get(v.productId);
       if (name)
-        campaignProducts.set(campaignId, { name, auto: !manualIds.has(campaignId) });
+        campaignProducts.set(campaignId, { productId: v.productId, name, auto: !manualIds.has(campaignId) });
     }
   } catch {
     campaignProducts = null; // الفشل غير حاجز — الأداء يعمل بلا أسماء المنتجات
+  }
+  // الطلبات الفعلية: طلبات «الرئيسية» لكل منتج في نفس أيام الفترة (بتوقيت بغداد).
+  let homeOrders: Map<string, number> | null = null;
+  if (campaignProducts?.size) {
+    try {
+      homeOrders = await countHomeOrders([...new Set([...campaignProducts.values()].map((p) => p.productId))], period);
+    } catch {
+      homeOrders = null; // غير حاجز — تظهر البطاقة بلا العدد
+    }
   }
   if (campaignProducts) {
     for (const acc of rows) {
@@ -98,6 +108,7 @@ export async function getAdInsights(input: {
         if (p) {
           camp.productName = p.name;
           camp.productAuto = p.auto;
+          if (homeOrders) camp.homeOrders = homeOrders.get(p.productId) ?? 0;
         }
       }
     }
@@ -133,6 +144,25 @@ export async function getAdInsights(input: {
     },
     generatedAt: new Date().toISOString(),
   };
+}
+
+/** عدد طلبات «الرئيسية» غير المؤرشفة لكل منتج، المُنشأة داخل الفترة (الطلب يُعدّ مرة لكل منتج فيه). */
+async function countHomeOrders(productIds: string[], period: InsightsPeriod): Promise<Map<string, number>> {
+  const { from, to } = insightsPeriodRange(period);
+  const items = await prisma.orderItem.findMany({
+    where: {
+      productId: { in: productIds },
+      order: { status: "home", isArchived: false, createdAt: { ...(from ? { gte: from } : {}), lt: to } },
+    },
+    select: { productId: true, orderId: true },
+  });
+  const orders = new Map<string, Set<string>>();
+  for (const it of items) {
+    const set = orders.get(it.productId) ?? new Set<string>();
+    set.add(it.orderId);
+    orders.set(it.productId, set);
+  }
+  return new Map([...orders].map(([id, set]) => [id, set.size]));
 }
 
 /**
