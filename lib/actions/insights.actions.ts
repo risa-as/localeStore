@@ -148,6 +148,45 @@ export async function getAdInsights(input: {
   };
 }
 
+/** المنتجات المتاحة لربط حملة بها من بطاقة الحملة (غير المؤرشفة، بالاسم). */
+export async function getLinkableProducts(): Promise<{ id: string; name: string }[]> {
+  await requireAdmin();
+  return prisma.product.findMany({
+    where: { isArchived: false },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+/**
+ * ربط حملة بمنتج مباشرة من بطاقة الحملة — نفس ربط صفحة المصاريف (ينقل صرفها
+ * المحفوظ للمنتج)، ثم يعيد اسم المنتج وطلباته الفعلية للفترة لتحديث البطاقة فوراً.
+ */
+export async function linkCampaignToProduct(input: {
+  campaignId: string;
+  campaignName: string | null;
+  productId: string;
+  period: InsightsPeriod;
+}): Promise<
+  | { success: true; message: string; productName: string; realOrders: RealOrders }
+  | { success: false; message: string }
+> {
+  await requireAdmin();
+  const { linkCampaignsBulk } = await import("@/lib/actions/adspend.actions");
+  const r = await linkCampaignsBulk([
+    { campaignId: input.campaignId, campaignName: input.campaignName, productId: input.productId },
+  ]);
+  if (!r.success) return { success: false, message: r.message };
+  const product = await prisma.product.findUnique({ where: { id: input.productId }, select: { name: true } });
+  let realOrders = emptyRealOrders();
+  try {
+    realOrders = (await countRealOrders([input.productId], input.period)).get(input.productId) ?? realOrders;
+  } catch {
+    // العدّ غير حاجز — الربط تم
+  }
+  return { success: true, message: r.message, productName: product?.name ?? "", realOrders };
+}
+
 const emptyRealOrders = (): RealOrders => ({ home: 0, pending: 0, completed: 0, returned: 0, returnReceived: 0 });
 
 /**

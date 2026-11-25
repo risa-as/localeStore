@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import Link from "next/link";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import {
   getAdInsights,
+  getLinkableProducts,
+  linkCampaignToProduct,
   setAdActive,
   setCampaignActive,
 } from "@/lib/actions/insights.actions";
+import { AppSelect } from "@/components/ui/app-select";
 import {
   DATE_PRESETS,
   REAL_ORDER_STATUSES,
@@ -16,6 +18,7 @@ import {
   type AdInsightRow,
   type AdSetRow,
   type CampaignRow,
+  type InsightsPeriod,
 } from "@/lib/meta/insights";
 import { Input } from "@/components/ui/input";
 import { STRIPE_EDGE } from "./marketing-ui";
@@ -166,6 +169,25 @@ function verdictFor(status: string): {
   };
 }
 
+/**
+ * ربط الحملة بمنتج من البطاقة: الفترة المعروضة (لعدّ الطلبات الفعلية بعد الربط)
+ * ودالة تحدّث الحملة في البيانات المحمّلة بلا إعادة جلب من Meta.
+ */
+const CampaignLinkContext = createContext<{
+  period: InsightsPeriod;
+  onLinked: (campaignId: string, patch: Pick<CampaignRow, "productName" | "productAuto" | "realOrders">) => void;
+} | null>(null);
+
+// قائمة المنتجات تُجلب مرة واحدة عند أول فتح لمنتقي الربط وتُشارك بين البطاقات.
+let linkableProducts: Promise<{ id: string; name: string }[]> | null = null;
+function loadLinkableProducts() {
+  linkableProducts ??= getLinkableProducts().catch((e) => {
+    linkableProducts = null;
+    throw e;
+  });
+  return linkableProducts;
+}
+
 export default function InsightsPanel({
   onHealth,
 }: {
@@ -178,18 +200,34 @@ export default function InsightsPanel({
   const [until, setUntil] = useState("");
   const [activeOnly, setActiveOnly] = useState(false);
   const [data, setData] = useState<AdInsightsResult | null>(null);
+  const [loadedPeriod, setLoadedPeriod] = useState<InsightsPeriod>({ datePreset: "last_30d" });
+  const onLinked = useCallback(
+    (campaignId: string, patch: Pick<CampaignRow, "productName" | "productAuto" | "realOrders">) =>
+      setData((prev) =>
+        prev && {
+          ...prev,
+          accounts: prev.accounts.map((acc) => ({
+            ...acc,
+            campaigns: acc.campaigns.map((c) => (c.id === campaignId ? { ...c, ...patch } : c)),
+          })),
+        },
+      ),
+    [],
+  );
+  const linkCtx = useMemo(() => ({ period: loadedPeriod, onLinked }), [loadedPeriod, onLinked]);
   const [pending, startTransition] = useTransition();
 
   const load = useCallback(() => {
     startTransition(async () => {
       const usingCustom = custom && !!since && !!until;
-      const r = await getAdInsights({
+      const period: InsightsPeriod = {
         datePreset: usingCustom ? undefined : preset,
         since: usingCustom ? since : undefined,
         until: usingCustom ? until : undefined,
-        activeOnly,
-      });
+      };
+      const r = await getAdInsights({ ...period, activeOnly });
       setData(r);
+      setLoadedPeriod(period);
     });
   }, [custom, since, until, preset, activeOnly]);
 
@@ -356,6 +394,7 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
   const liveAccounts = (data?.accounts ?? []).filter((a) => a.activeCount > 0).length;
 
   return (
+    <CampaignLinkContext.Provider value={linkCtx}>
     <div className="space-y-5">
       {/* ── شريط الفلاتر: الفترة ثم الحالة ── */}
       <div className="mk-edge-xl border bg-card">
@@ -573,6 +612,101 @@ function countAllAds(a: AccountInsight): AdInsightRow[] {
               }
             />
           ))}
+        </div>
+      )}
+    </div>
+    </CampaignLinkContext.Provider>
+  );
+}
+
+/** تنبيه «بلا منتج» مع منتقي ربط داخل البطاقة نفسها. */
+function LinkProductInline({ campaignId, campaignName }: { campaignId: string; campaignName: string }) {
+  const ctx = useContext(CampaignLinkContext);
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [products, setProducts] = useState<{ id: string; name: string }[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [productId, setProductId] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  const openPicker = () => {
+    setOpen(true);
+    if (products) return;
+    setLoadError(false);
+    loadLinkableProducts()
+      .then(setProducts)
+      .catch(() => setLoadError(true));
+  };
+
+  const link = () =>
+    startTransition(async () => {
+      if (!ctx || !productId) return;
+      const r = await linkCampaignToProduct({ campaignId, campaignName, productId, period: ctx.period });
+      toast({ description: r.message, variant: r.success ? undefined : "destructive", duration: 6000 });
+      if (r.success)
+        ctx.onLinked(campaignId, { productName: r.productName, productAuto: false, realOrders: r.realOrders });
+    });
+
+  return (
+    <div className="text-[11px] rounded-md border border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-500 px-2 py-1.5 space-y-2">
+      <div className="flex items-center gap-1">
+        <AlertTriangle className="w-3 h-3 shrink-0" />
+        <span className="flex-1">بلا منتج — صرفها لا يُحتسب في الأرباح</span>
+        {!open && (
+          <button
+            type="button"
+            onClick={openPicker}
+            className="underline font-medium shrink-0 hover:text-amber-900 dark:hover:text-amber-300"
+          >
+            اربطها
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="space-y-1.5">
+          {loadError ? (
+            <p className="text-red-600 dark:text-red-400">
+              تعذّر جلب المنتجات.{" "}
+              <button type="button" className="underline" onClick={openPicker}>
+                إعادة المحاولة
+              </button>
+            </p>
+          ) : (
+            <AppSelect
+              size="sm"
+              aria-label="المنتج"
+              value={productId}
+              onValueChange={setProductId}
+              disabled={!products || pending}
+              placeholder={products ? "اختر المنتج…" : "جارٍ تحميل المنتجات…"}
+              searchable
+              searchPlaceholder="ابحث باسم المنتج"
+              options={(products ?? []).map((p) => ({ value: p.id, label: p.name }))}
+              className="bg-background text-foreground"
+            />
+          )}
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={link}
+              disabled={!productId || pending}
+              className="flex-1 h-7 rounded-md bg-amber-600 text-white font-medium flex items-center justify-center gap-1 hover:bg-amber-700 disabled:opacity-50"
+            >
+              {pending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Package className="w-3 h-3" />}
+              ربط بالمنتج
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setProductId("");
+              }}
+              disabled={pending}
+              className="h-7 px-2.5 rounded-md border border-amber-300 dark:border-amber-900 hover:bg-amber-100 dark:hover:bg-amber-950/50"
+            >
+              إلغاء
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -991,17 +1125,9 @@ function CampaignCard({
               {camp.productAuto && <span className="opacity-60 shrink-0">(تلقائي)</span>}
             </p>
           ) : (
-            // بلا منتج = صرف هذه الحملة لا يُنسب لأي منتج في الأرباح. حملات التفاعل
-            // لا تحمل رابط هبوط فلا تُربط تلقائياً — الربط اليدوي من صفحة المصاريف.
-            <Link
-              href="/admin/expenses"
-              className="text-[11px] rounded-md border border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-500 px-2 py-1 flex items-center gap-1 hover:bg-amber-100 dark:hover:bg-amber-950/50"
-              title="اربط الحملة بمنتج من صفحة المصاريف ← حملات الإعلانات"
-            >
-              <AlertTriangle className="w-3 h-3 shrink-0" />
-              <span className="flex-1">بلا منتج — صرفها لا يُحتسب في الأرباح</span>
-              <span className="underline shrink-0">اربطها</span>
-            </Link>
+            // بلا منتج = صرف هذه الحملة لا يُنسب لأي منتج في الأرباح — يُربط من هنا
+            // مباشرة (نفس ربط صفحة المصاريف، وينقل صرفها المحفوظ للمنتج).
+            <LinkProductInline campaignId={camp.id} campaignName={camp.name} />
           )}
           {showVerdict && (
             <p className={`text-[11px] font-medium flex items-center gap-1 ${verdict.cls}`}>
