@@ -915,9 +915,10 @@ function CampaignCard({
           accent={achieved ? "ok" : spendingNoResults ? "warn" : undefined}
         />
         <Line label="النتيجة" value={result} />
-        {camp.realOrders && <RealOrdersLine orders={camp.realOrders} />}
         <Line label="ظهور" value={num(camp.impressions)} />
       </div>
+      {/* الطلبات الفعلية في المتجر — للمقارنة مع «النتيجة» من Meta */}
+      {camp.realOrders && <RealOrdersBlock orders={camp.realOrders} />}
       {/* أزرار الإدارة */}
       <div className="flex gap-2">
         <button
@@ -1180,30 +1181,48 @@ function AdMiniCard({
   );
 }
 
-const REAL_ORDER_LABELS: Record<keyof RealOrders, string> = {
-  home: "الرئيسية",
-  pending: "معلق",
-  completed: "مكتمل",
+const REAL_ORDER_TILES: Record<keyof RealOrders, { label: string; cls: string }> = {
+  home: { label: "الرئيسية", cls: "text-sky-700 dark:text-sky-400" },
+  pending: { label: "معلق", cls: "text-amber-700 dark:text-amber-500" },
+  completed: { label: "مكتمل", cls: "text-green-700 dark:text-green-400" },
+  returned: { label: "راجع", cls: "text-red-600 dark:text-red-400" },
 };
 
-/** الطلبات الفعلية لمنتج الحملة (الرئيسية + معلق + مكتمل) — بجانب عمليات الشراء في Meta. */
-function RealOrdersLine({ orders }: { orders: RealOrders }) {
+/**
+ * الطلبات الفعلية لمنتج الحملة في صفحة الطلبات — مجموعها بجانب عمليات الشراء في
+ * Meta، وتحته خانة لكل حالة.
+ */
+function RealOrdersBlock({ orders }: { orders: RealOrders }) {
   const total = REAL_ORDER_STATUSES.reduce((sum, key) => sum + orders[key], 0);
   return (
     <div
-      className="space-y-0.5"
-      title="طلبات المنتج في صفحة الطلبات بحالة «الرئيسية» أو «م: معلق» أو «م: مكتمل»، المُنشأة في نفس الفترة المختارة. باقي الحالات لا تُعدّ."
+      className="rounded-lg border bg-muted/30 p-2 space-y-2"
+      title="طلبات المنتج في صفحة الطلبات بحالة «الرئيسية» أو «م: معلق» أو «م: مكتمل» أو «م: راجع»، المُنشأة في نفس الفترة المختارة. باقي الحالات لا تُعدّ."
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground flex items-center gap-1">
-          <ShoppingCart className="w-3 h-3 shrink-0" />
+        <span className="text-xs font-medium flex items-center gap-1">
+          <ShoppingCart className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
           الطلبات الفعلية
         </span>
-        <span className="font-bold text-sm" dir="ltr">{num(total)} طلب</span>
+        <span className="text-sm">
+          <span className="font-bold tabular-nums">{num(total)}</span>{" "}
+          <span className="text-xs text-muted-foreground">طلب</span>
+        </span>
       </div>
-      <p className="text-[10px] text-muted-foreground text-end">
-        {REAL_ORDER_STATUSES.map((key) => `${REAL_ORDER_LABELS[key]} ${num(orders[key])}`).join(" · ")}
-      </p>
+      <div className="grid grid-cols-4 gap-1">
+        {REAL_ORDER_STATUSES.map((key) => {
+          const tile = REAL_ORDER_TILES[key];
+          const n = orders[key];
+          return (
+            <div key={key} className="rounded-md border bg-background px-1 py-1 text-center">
+              <div className={`text-sm font-bold tabular-nums leading-tight ${n > 0 ? tile.cls : "text-muted-foreground/50"}`}>
+                {num(n)}
+              </div>
+              <div className="text-[10px] text-muted-foreground leading-tight truncate">{tile.label}</div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
