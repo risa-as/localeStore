@@ -1287,74 +1287,11 @@ export default function ProfitDashboard({
                         {isOpen && (
                           <tr>
                             <td colSpan={colSpan} className="pa-detail-cell">
-                              <div className="pa-detail-grid">
-                                <Detail
-                                  label="سعر بيع الوحدة (صافي)"
-                                  value={formatCurrency(
-                                    p.totalQty > 0
-                                      ? p.totalRevenue / p.totalQty
-                                      : 0,
-                                  )}
-                                />
-                                <Detail
-                                  label="تكلفة الوحدة"
-                                  value={formatCurrency(
-                                    p.totalQty > 0
-                                      ? p.totalCost / p.totalQty
-                                      : 0,
-                                  )}
-                                />
-                                <Detail
-                                  label="ربح الوحدة"
-                                  value={formatCurrency(
-                                    p.totalQty > 0
-                                      ? p.totalProfit / p.totalQty
-                                      : 0,
-                                  )}
-                                  green
-                                />
-                                <Detail
-                                  label="القطع المباعة"
-                                  value={String(p.totalQty)}
-                                />
-                                <Detail
-                                  label="الراجع"
-                                  value={String(p.returnedQty)}
-                                />
-                              </div>
-                              {/* حملات هذا المنتج — من أين جاءت تكلفة الإعلان */}
-                              {(campaignsByProduct?.[p.productId]?.length ?? 0) >
-                                0 && (
-                                <div className="mt-3">
-                                  <div className="pa-meta mb-1.5">
-                                    حملات هذا المنتج في الفترة (
-                                    {campaignsByProduct![p.productId].length})
-                                  </div>
-                                  <div className="flex flex-col gap-1">
-                                    {campaignsByProduct![p.productId].map((c) => (
-                                      <div
-                                        key={c.campaignId}
-                                        className="flex items-center justify-between gap-3 text-[11px] border-b border-dashed pb-1 last:border-0"
-                                      >
-                                        <span className="truncate flex-1" title={c.campaignName}>
-                                          {c.campaignName}
-                                        </span>
-                                        <span className="text-muted-foreground shrink-0">
-                                          {c.days} يوم
-                                        </span>
-                                        <span className="font-semibold shrink-0">
-                                          {formatCurrency(c.amount)}
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                              <div className="pa-meta mt-2.5">
-                                التكلفة محسوبة حسب الدفعات (الأقدم أولاً) —
-                                FIFO. الإيراد الصافي موزّع نسبياً بعد خصم تكلفة
-                                التوصيل الفعلية.
-                              </div>
+                              <ProductDetail
+                                product={p}
+                                adCost={adCost}
+                                campaigns={campaignsByProduct?.[p.productId] ?? []}
+                              />
                             </td>
                           </tr>
                         )}
@@ -1522,25 +1459,194 @@ function Kpi({
   );
 }
 
-function Detail({
+/** لوحة تفاصيل المنتج عند فتح صفّه: اقتصاديات الوحدة، الكميات، وحملاته. */
+function ProductDetail({
+  product: p,
+  adCost,
+  campaigns,
+}: {
+  product: { totalQty: number; returnedQty: number; totalRevenue: number; totalCost: number; totalProfit: number };
+  adCost: number;
+  campaigns: { campaignId: string; campaignName: string; amount: number; days: number }[];
+}) {
+  const per = (v: number) => (p.totalQty > 0 ? v / p.totalQty : 0);
+  const price = per(p.totalRevenue);
+  const unitCost = per(p.totalCost);
+  const unitProfit = per(p.totalProfit);
+  const unitAd = per(adCost);
+  const unitNet = unitProfit - unitAd;
+  // تقسيم سعر الوحدة: تكلفة + إعلان + صافٍ (أو خسارة إن تجاوزت التكاليف السعر).
+  const pct = (v: number) => (price > 0 ? Math.max(0, Math.min(100, (v / price) * 100)) : 0);
+  const shipped = p.totalQty + p.returnedQty;
+  const returnRate = shipped > 0 ? (p.returnedQty / shipped) * 100 : 0;
+  const campTotal = campaigns.reduce((s, c) => s + c.amount, 0);
+  const campDays = campaigns.reduce((s, c) => s + c.days, 0);
+  const sorted = [...campaigns].sort((a, b) => b.amount - a.amount);
+
+  return (
+    <div className="pa-pd">
+      <div className="pa-pd-top">
+        {/* اقتصاديات الوحدة */}
+        <section className="pa-pd-card">
+          <header className="pa-pd-head">
+            <span>اقتصاديات الوحدة</span>
+            <span className="pa-pd-sub">متوسط لكل قطعة مباعة</span>
+          </header>
+          <div className="pa-pd-units">
+            <UnitStat label="سعر البيع (صافي)" value={formatCurrency(price)} />
+            <UnitStat label="تكلفة البضاعة" value={formatCurrency(unitCost)} tone="muted" />
+            <UnitStat label="الربح قبل الإعلان" value={formatCurrency(unitProfit)} tone="green" />
+            {adCost > 0 && (
+              <UnitStat
+                label="الربح بعد الإعلان"
+                value={formatCurrency(unitNet)}
+                tone={unitNet >= 0 ? "green" : "danger"}
+                hint={`إعلان ${formatCurrency(unitAd)} للقطعة`}
+              />
+            )}
+          </div>
+          {price > 0 && (
+            <div className="pa-pd-split" aria-label="توزيع سعر الوحدة">
+              <div className="pa-pd-split-bar">
+                <span style={{ width: `${pct(unitCost)}%`, background: "var(--pa-grey-blue)" }} />
+                {adCost > 0 && <span style={{ width: `${pct(unitAd)}%`, background: "var(--pa-blue)" }} />}
+                <span style={{ width: `${pct(adCost > 0 ? unitNet : unitProfit)}%`, background: "var(--pa-green)" }} />
+              </div>
+              <div className="pa-pd-legend">
+                <Legend color="var(--pa-grey-blue)" label="بضاعة" value={pct(unitCost)} />
+                {adCost > 0 && <Legend color="var(--pa-blue)" label="إعلان" value={pct(unitAd)} />}
+                <Legend
+                  color={(adCost > 0 ? unitNet : unitProfit) >= 0 ? "var(--pa-green)" : "var(--pa-danger)"}
+                  label="صافي"
+                  value={price > 0 ? ((adCost > 0 ? unitNet : unitProfit) / price) * 100 : 0}
+                />
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* الكميات */}
+        <section className="pa-pd-card">
+          <header className="pa-pd-head">
+            <span>الكميات</span>
+            <span className="pa-pd-sub">داخل الفترة</span>
+          </header>
+          <div className="pa-pd-qty">
+            <div>
+              <div className="pa-detail-label">القطع المباعة</div>
+              <div className="pa-pd-big">{p.totalQty.toLocaleString("en-US")}</div>
+            </div>
+            <div>
+              <div className="pa-detail-label">الراجع</div>
+              <div className="pa-pd-big" style={{ color: p.returnedQty > 0 ? "var(--pa-danger)" : undefined }}>
+                {p.returnedQty.toLocaleString("en-US")}
+              </div>
+            </div>
+          </div>
+          <div className="pa-pd-rate">
+            <div className="pa-pd-rate-row">
+              <span>نسبة الراجع</span>
+              <b style={{ color: returnRate > 15 ? "var(--pa-danger)" : "var(--pa-text-primary)" }}>
+                {returnRate.toFixed(1)}%
+              </b>
+            </div>
+            <div className="pa-pd-track">
+              <span
+                style={{
+                  width: `${Math.min(returnRate, 100)}%`,
+                  background: returnRate > 15 ? "var(--pa-danger)" : "var(--pa-grey-blue)",
+                }}
+              />
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* حملات هذا المنتج — من أين جاءت تكلفة الإعلان */}
+      {sorted.length > 0 && (
+        <section className="pa-pd-card">
+          <header className="pa-pd-head">
+            <span>
+              حملات المنتج في الفترة <span className="pa-pd-count">{sorted.length}</span>
+            </span>
+            <span className="pa-pd-sub">
+              {formatCurrency(campTotal)} · {campDays} يوم حملة
+            </span>
+          </header>
+          <div className="pa-pd-camps">
+            <div className="pa-pd-camp pa-pd-camp--head">
+              <span>#</span>
+              <span>الحملة</span>
+              <span>الأيام</span>
+              <span>الحصة من الصرف</span>
+              <span>الصرف</span>
+            </div>
+            {sorted.map((c, i) => {
+              const share = campTotal > 0 ? (c.amount / campTotal) * 100 : 0;
+              return (
+                <div key={c.campaignId} className="pa-pd-camp">
+                  <span className="pa-pd-idx">{i + 1}</span>
+                  <span className="pa-pd-name" title={c.campaignName}>
+                    {c.campaignName}
+                  </span>
+                  <span className="pa-pd-days">{c.days} يوم</span>
+                  <span className="pa-pd-share">
+                    <span className="pa-pd-track">
+                      <span style={{ width: `${share}%`, background: "var(--pa-blue)" }} />
+                    </span>
+                    <span className="pa-pd-share-num">{share.toFixed(0)}%</span>
+                  </span>
+                  <span className="pa-pd-amount">{formatCurrency(c.amount)}</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <p className="pa-pd-note">
+        التكلفة محسوبة حسب الدفعات (الأقدم أولاً) — FIFO. الإيراد الصافي موزّع نسبياً بعد خصم تكلفة التوصيل الفعلية.
+      </p>
+    </div>
+  );
+}
+
+function UnitStat({
   label,
   value,
-  green,
+  tone,
+  hint,
 }: {
   label: string;
   value: string;
-  green?: boolean;
+  tone?: "green" | "danger" | "muted";
+  hint?: string;
 }) {
+  const color =
+    tone === "green"
+      ? "var(--pa-green-value)"
+      : tone === "danger"
+        ? "var(--pa-danger)"
+        : tone === "muted"
+          ? "var(--pa-text-secondary)"
+          : "var(--pa-text-primary)";
   return (
-    <div className="pa-detail-item">
+    <div className="pa-pd-unit">
       <div className="pa-detail-label">{label}</div>
-      <div
-        className="pa-detail-value"
-        style={green ? { color: "var(--pa-green-value)" } : undefined}
-      >
+      <div className="pa-pd-unit-val" style={{ color }}>
         {value}
       </div>
+      {hint && <div className="pa-pd-hint">{hint}</div>}
     </div>
+  );
+}
+
+function Legend({ color, label, value }: { color: string; label: string; value: number }) {
+  return (
+    <span className="pa-pd-leg">
+      <i style={{ background: color }} />
+      {label} <b>{value.toFixed(0)}%</b>
+    </span>
   );
 }
 
