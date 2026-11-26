@@ -8,6 +8,7 @@ import {
   getAccountInsight,
   setAdRunning,
   setCampaignRunning,
+  type AccountInsight,
   type AdInsightsResult,
   type InsightsPeriod,
   type RealOrders,
@@ -107,22 +108,19 @@ export async function getAdInsights(input: {
       }
     }
     // الطلبات الفعلية (الرئيسية/معلق/مكتمل/راجع/استلام مرتجع) التي وصلت أثناء
-    // تشغيل الحملة فعلاً فقط — ساعات صرفها داخل الفترة. غير حاجز: بلا فترات تشغيل
-    // أو عند الفشل تظهر البطاقة بلا العدد.
-    const targets = rows
-      .flatMap((acc) => acc.campaigns)
-      .flatMap((camp) => {
-        const p = campaignProducts!.get(camp.id);
-        return p && camp.runWindows ? [{ camp, productId: p.productId, windows: camp.runWindows }] : [];
-      });
+    // تشغيل الحملة فعلاً فقط — ساعات صرفها داخل الفترة — مع مطابقة طلبات المنتج:
+    // هذه الحملة + حملات أخرى للمنتج + خارج الحملات = كل طلبات المنتج في الفترة.
+    // غير حاجز: بلا فترات تشغيل أو عند الفشل تظهر البطاقة بلا العدد.
     try {
-      const counts = await countRealOrders(targets.map(({ productId, windows }) => ({ productId, windows })));
-      targets.forEach(({ camp }, i) => (camp.realOrders = counts[i]));
+      await attachRealOrders(rows, campaignProducts, period);
     } catch {
       // غير حاجز
     }
   }
-  for (const acc of rows) for (const camp of acc.campaigns) delete camp.runWindows; // للخادم فقط
+  for (const acc of rows) {
+    delete acc.runWindowsAll; // للخادم فقط
+    for (const camp of acc.campaigns) delete camp.runWindows;
+  }
 
   const visible = input.activeOnly
     ? rows.filter((r) => r.activeCount > 0)
@@ -222,6 +220,51 @@ async function countRealOrders(targets: { productId: string; windows: Window[] }
     new Date(Math.max(...all.map((w) => w[1]))),
   );
   return targets.map((t) => tallyInWindows(byProduct.get(t.productId) ?? [], t.windows, REAL_ORDER_STATUSES));
+}
+
+/** يملأ realOrders وorderRecon لكل حملة مرتبطة بمنتج (انظر getAdInsights). */
+async function attachRealOrders(
+  rows: AccountInsight[],
+  campaignProducts: Map<string, { productId: string }>,
+  period: InsightsPeriod,
+) {
+  // فترات تشغيل كل الحملات عبر الحسابات — المعروضة بنسختها الممدودة للنشطة.
+  const allWindows = new Map<string, Window[]>();
+  let complete = true;
+  for (const acc of rows) {
+    if (!acc.runWindowsAll) complete = false;
+    else for (const [cid, ws] of acc.runWindowsAll) allWindows.set(cid, ws);
+  }
+  for (const acc of rows) for (const c of acc.campaigns) if (c.runWindows) allWindows.set(c.id, c.runWindows);
+
+  const windowsByProduct = new Map<string, Window[][]>();
+  for (const [cid, ws] of allWindows) {
+    const p = campaignProducts.get(cid);
+    if (!p || ws.length === 0) continue;
+    const list = windowsByProduct.get(p.productId) ?? [];
+    list.push(ws);
+    windowsByProduct.set(p.productId, list);
+  }
+
+  const targets = rows
+    .flatMap((acc) => acc.campaigns)
+    .flatMap((camp) => {
+      const p = campaignProducts.get(camp.id);
+      return p && camp.runWindows ? [{ camp, productId: p.productId, windows: camp.runWindows }] : [];
+    });
+  if (!targets.length) return;
+  const { from, to } = insightsPeriodRange(period);
+  const orders = await loadProductOrders(targets.map((t) => t.productId), from, to);
+  const sum = (o: RealOrders) => REAL_ORDER_STATUSES.reduce((n, k) => n + o[k], 0);
+  for (const t of targets) {
+    const list = orders.get(t.productId) ?? [];
+    t.camp.realOrders = tallyInWindows(list, t.windows, REAL_ORDER_STATUSES);
+    if (!complete) continue;
+    const rec = reconcileOrders(list, windowsByProduct.get(t.productId) ?? [], REAL_ORDER_STATUSES);
+    const total = sum(rec.total);
+    const inside = sum(rec.inside);
+    t.camp.orderRecon = { total, others: inside - sum(t.camp.realOrders), outside: total - inside };
+  }
 }
 
 /** طلبات المنتجات الفعلية غير المؤرشفة المُنشأة في [from, to) — كل طلب مرة واحدة لكل منتج. */

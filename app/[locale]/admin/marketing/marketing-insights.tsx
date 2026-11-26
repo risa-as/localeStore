@@ -1207,6 +1207,11 @@ function CampaignCard({
         {/* توزيع الطلبات الفعلية على الحالات */}
         {camp.realOrders && <RealOrdersBreakdown orders={camp.realOrders} total={realTotal ?? 0} />}
 
+        {/* مطابقة طلبات المنتج: هذه الحملة + حملات أخرى + خارج الحملات */}
+        {camp.orderRecon && realTotal != null && camp.orderRecon.total > 0 && (
+          <OrderRecon recon={camp.orderRecon} mine={realTotal} />
+        )}
+
         {/* الصرف والميزانية والظهور */}
         <div className="grid grid-cols-3 divide-x divide-x-reverse rounded-lg border text-center">
           <Metric
@@ -1491,6 +1496,47 @@ const REAL_ORDER_STYLES: Record<keyof RealOrders, { label: string; dot: string; 
   returned: { label: "راجع", dot: "bg-red-500", text: "text-red-600 dark:text-red-400" },
   returnReceived: { label: "استلام مرتجع", dot: "bg-purple-500", text: "text-purple-700 dark:text-purple-400" },
 };
+
+/**
+ * سطر المطابقة: طلبات المنتج في الفترة = هذه الحملة + حملات أخرى للمنتج + خارج
+ * الحملات — نفس سطر صفحة الأرباح، ليتّضح لماذا لا يساوي عدد البطاقة طلبات المنتج.
+ */
+function OrderRecon({ recon, mine }: { recon: { total: number; others: number; outside: number }; mine: number }) {
+  const parts = [
+    { label: "هذه الحملة", value: mine, dot: "bg-sky-500", hint: "وصلت أثناء تشغيل هذه الحملة" },
+    { label: "حملات أخرى", value: recon.others, dot: "bg-purple-500", hint: "أثناء حملات أخرى لنفس المنتج فقط" },
+    { label: "خارج الحملات", value: recon.outside, dot: "bg-muted-foreground/40", hint: "والحملات كلها مطفأة" },
+  ];
+  return (
+    <div
+      className="rounded-lg border bg-muted/30 p-2.5 space-y-2"
+      title="كل طلبات المنتج في الفترة مقسّمة: ما وصل أثناء هذه الحملة، وما وصل أثناء حملات أخرى للمنتج فقط، وما وصل والحملات كلها مطفأة."
+    >
+      <div className="flex items-baseline justify-between gap-2 text-[11px]">
+        <span className="text-muted-foreground">طلبات المنتج في الفترة</span>
+        <span className="font-bold tabular-nums text-sm text-foreground">{num(recon.total)}</span>
+      </div>
+      <div className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
+        {parts
+          .filter((x) => x.value > 0)
+          .map((x) => (
+            <div key={x.label} className={x.dot} style={{ width: `${(x.value / recon.total) * 100}%` }} />
+          ))}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5 text-center">
+        {parts.map((x) => (
+          <div key={x.label} title={x.hint} className="rounded-md bg-background border px-1 py-1">
+            <div className="flex items-center justify-center gap-1 text-[10px] text-muted-foreground leading-none whitespace-nowrap">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${x.dot}`} />
+              {x.label}
+            </div>
+            <div className="text-sm font-bold tabular-nums mt-1 leading-none">{num(x.value)}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /** توزيع الطلبات الفعلية: شريط نسب ثم شارة لكل حالة فيها طلبات. */
 function RealOrdersBreakdown({ orders, total }: { orders: RealOrders; total: number }) {
