@@ -83,12 +83,6 @@ export type CampaignRow = {
    * realOrders ثم تُحذف قبل الإرسال للواجهة. undefined = تعذّر جلبها.
    */
   runWindows?: Window[];
-  /**
-   * مطابقة طلبات المنتج في الفترة مع حملاته كلها (عبر كل الحسابات):
-   * total = هذه الحملة + others (أثناء حملات أخرى للمنتج فقط) + outside (والحملات كلها مطفأة).
-   * undefined = بلا منتج أو تعذّر جلب أوقات تشغيل حساب ما.
-   */
-  orderRecon?: { total: number; others: number; outside: number };
 };
 
 export type AccountInsight = {
@@ -106,8 +100,6 @@ export type AccountInsight = {
   campaigns: CampaignRow[];
   activeCount: number;
   error: string | null;
-  /** فترات تشغيل كل حملات الحساب في الفترة (حتى غير المعروضة) — للخادم فقط. */
-  runWindowsAll?: Map<string, Window[]>;
 };
 
 
@@ -602,7 +594,6 @@ export async function getAccountInsight(
     const ads = campaigns.flatMap((c) => c.ads);
     return {
       ...info,
-      runWindowsAll: windows ?? undefined,
       currency: sum.currency ?? acc.currency,
       spend: sum.spend,
       impressions: sum.impressions,
@@ -617,8 +608,6 @@ export async function getAccountInsight(
   } catch (e) {
     return {
       ...info,
-      // فترات التشغيل تُجلب مستقلّة — تبقى صالحة لمطابقة طلبات المنتجات.
-      runWindowsAll: (await windowsP) ?? undefined,
       spend: 0,
       impressions: 0,
       reach: 0,
