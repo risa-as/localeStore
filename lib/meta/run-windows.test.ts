@@ -1,4 +1,4 @@
-import { buildRunWindows, extendActive, inWindows, mergeWindows, tallyInWindows } from "./run-windows";
+import { buildRunWindows, extendActive, inWindows, mergeWindows, reconcileOrders, tallyInWindows } from "./run-windows";
 
 const H = 3600_000;
 const bg = (day: string, hour: number) => Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10), hour) - 3 * H;
@@ -70,5 +70,27 @@ describe("run windows", () => {
       ["home", "pending", "completed"] as const,
     );
     expect(r).toEqual({ home: 1, pending: 1, completed: 1 });
+  });
+});
+
+describe("reconcileOrders", () => {
+  it("splits orders into inside/outside and counts overlap extras", () => {
+    const r = reconcileOrders(
+      [
+        { t: 5, status: "completed" }, // حملة A فقط
+        { t: 25, status: "completed" }, // A و B معاً
+        { t: 50, status: "returnReceived" }, // خارج الحملات
+        { t: 6, status: "cancelled" }, // خارج الحالات
+      ],
+      [
+        [[0, 10], [20, 30]],
+        [[22, 40]],
+      ],
+      ["completed", "returnReceived"] as const,
+    );
+    expect(r.total).toEqual({ completed: 2, returnReceived: 1 });
+    expect(r.inside).toEqual({ completed: 2, returnReceived: 0 });
+    expect(r.outside).toEqual({ completed: 0, returnReceived: 1 });
+    expect(r.overlap).toBe(1);
   });
 });

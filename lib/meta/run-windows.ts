@@ -117,3 +117,30 @@ export function tallyInWindows<K extends string>(
     if ((keys as readonly string[]).includes(o.status) && inWindows(o.t, ws)) out[o.status as K] += 1;
   return out;
 }
+
+/**
+ * مطابقة طلبات منتج مع حملاته: كل الطلبات، ما وصل أثناء تشغيل حملة واحدة على
+ * الأقل، وما وصل والحملات كلها مطفأة، وعدد الطلبات المعدودة في أكثر من حملة
+ * (تشغيل متزامن) — ليتّضح لماذا لا يساوي مجموع أعمدة الحملات عدد طلبات المنتج.
+ */
+export function reconcileOrders<K extends string>(
+  orders: { t: number; status: string }[],
+  campaignWindows: Window[][],
+  keys: readonly K[],
+): { total: Record<K, number>; inside: Record<K, number>; outside: Record<K, number>; overlap: number } {
+  const zero = () => Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
+  const total = zero();
+  const inside = zero();
+  const outside = zero();
+  let overlap = 0;
+  for (const o of orders) {
+    if (!(keys as readonly string[]).includes(o.status)) continue;
+    const k = o.status as K;
+    total[k] += 1;
+    const hits = campaignWindows.filter((ws) => inWindows(o.t, ws)).length;
+    if (hits > 0) inside[k] += 1;
+    else outside[k] += 1;
+    if (hits > 1) overlap += hits - 1;
+  }
+  return { total, inside, outside, overlap };
+}

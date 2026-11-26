@@ -14,7 +14,8 @@ import {
   REAL_ORDER_STATUSES,
 } from "@/lib/meta/insights";
 import { graphGet } from "@/lib/meta/graph";
-import { extendActive, fetchRunWindows, tallyInWindows, type Window } from "@/lib/meta/run-windows";
+import { extendActive, fetchRunWindows, reconcileOrders, tallyInWindows, type Window } from "@/lib/meta/run-windows";
+import { insightsPeriodRange } from "@/lib/meta/insights-period";
 
 async function requireAdmin() {
   await requireAdministrator();
@@ -215,15 +216,27 @@ export async function linkCampaignToProduct(input: {
 async function countRealOrders(targets: { productId: string; windows: Window[] }[]): Promise<RealOrders[]> {
   const all = targets.flatMap((t) => t.windows);
   if (all.length === 0) return targets.map(() => tallyInWindows([], [], REAL_ORDER_STATUSES));
-  const from = new Date(Math.min(...all.map((w) => w[0])));
-  const to = new Date(Math.max(...all.map((w) => w[1])));
+  const byProduct = await loadProductOrders(
+    targets.map((t) => t.productId),
+    new Date(Math.min(...all.map((w) => w[0]))),
+    new Date(Math.max(...all.map((w) => w[1]))),
+  );
+  return targets.map((t) => tallyInWindows(byProduct.get(t.productId) ?? [], t.windows, REAL_ORDER_STATUSES));
+}
+
+/** طلبات المنتجات الفعلية غير المؤرشفة المُنشأة في [from, to) — كل طلب مرة واحدة لكل منتج. */
+async function loadProductOrders(
+  productIds: string[],
+  from: Date | null,
+  to: Date,
+): Promise<Map<string, { t: number; status: string }[]>> {
   const items = await prisma.orderItem.findMany({
     where: {
-      productId: { in: [...new Set(targets.map((t) => t.productId))] },
+      productId: { in: [...new Set(productIds)] },
       order: {
         status: { in: [...REAL_ORDER_STATUSES] },
         isArchived: false,
-        createdAt: { gte: from, lt: to },
+        createdAt: { ...(from ? { gte: from } : {}), lt: to },
       },
     },
     select: { productId: true, orderId: true, order: { select: { status: true, createdAt: true } } },
@@ -238,7 +251,7 @@ async function countRealOrders(targets: { productId: string; windows: Window[] }
     list.push({ t: it.order.createdAt.getTime(), status: it.order.status });
     byProduct.set(it.productId, list);
   }
-  return targets.map((t) => tallyInWindows(byProduct.get(t.productId) ?? [], t.windows, REAL_ORDER_STATUSES));
+  return byProduct;
 }
 
 /**
@@ -340,10 +353,13 @@ export async function getCampaignRealOrders(input: {
   campaignIds: string[];
   since: string;
   until: string;
-}): Promise<Record<string, RealOrders | null>> {
+}): Promise<CampaignOrdersResult> {
   await requireAdmin();
   const ids = [...new Set(input.campaignIds)].slice(0, 100);
-  const out: Record<string, RealOrders | null> = Object.fromEntries(ids.map((id) => [id, null]));
+  const out: CampaignOrdersResult = {
+    campaigns: Object.fromEntries(ids.map((id) => [id, null])),
+    summary: null,
+  };
   const conn = await prisma.metaConnection.findUnique({ where: { id: "default" } });
   const token = conn?.userAccessToken;
   if (!token || !ids.length || !/^\d{4}-\d{2}-\d{2}$/.test(input.since) || !/^\d{4}-\d{2}-\d{2}$/.test(input.until))
@@ -378,7 +394,33 @@ export async function getCampaignRealOrders(input: {
     }),
   );
   const targets = resolved.filter((r): r is { id: string; windows: Window[] } => r !== null);
-  const counts = await countRealOrders(targets.map((t) => ({ productId: input.productId, windows: t.windows })));
-  targets.forEach((t, i) => (out[t.id] = counts[i]));
+  const { from, to } = insightsPeriodRange(period);
+  const orders = (await loadProductOrders([input.productId], from, to)).get(input.productId) ?? [];
+  for (const t of targets) out.campaigns[t.id] = tallyInWindows(orders, t.windows, REAL_ORDER_STATUSES);
+  out.summary = {
+    ...reconcileOrders(
+      orders,
+      targets.map((t) => t.windows),
+      REAL_ORDER_STATUSES,
+    ),
+    partial: targets.length < ids.length,
+  };
   return out;
 }
+
+export type CampaignOrdersResult = {
+  /** طلبات كل حملة أثناء تشغيلها — null لحملة تعذّر جلب أوقاتها. */
+  campaigns: Record<string, RealOrders | null>;
+  /**
+   * مطابقة المنتج في الفترة: كل طلباته، ما وصل أثناء تشغيل حملة، ما وصل خارجها،
+   * وعدد الطلبات الإضافية المعدودة في أكثر من حملة. partial = حملة أو أكثر تعذّر
+   * جلب أوقاتها (فقد يُحسب جزء من «أثناء الحملات» خارجها).
+   */
+  summary: {
+    total: RealOrders;
+    inside: RealOrders;
+    outside: RealOrders;
+    overlap: number;
+    partial: boolean;
+  } | null;
+};

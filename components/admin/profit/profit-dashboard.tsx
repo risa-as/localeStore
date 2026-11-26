@@ -12,7 +12,7 @@ import {
   ChevronDown,
   ChevronLeft,
 } from "lucide-react";
-import { getCampaignRealOrders } from "@/lib/actions/insights.actions";
+import { getCampaignRealOrders, type CampaignOrdersResult } from "@/lib/actions/insights.actions";
 import type { RealOrders } from "@/lib/meta/insights";
 import "./profit-dashboard.css";
 
@@ -1475,7 +1475,7 @@ const ORDER_STATES: { key: keyof RealOrders; label: string; color: string }[] = 
 ];
 
 // نتائج محمّلة سابقاً (منتج + فترة) — فتح الصف وإغلاقه لا يعيد الجلب من Meta.
-const campaignOrdersCache = new Map<string, Record<string, RealOrders | null>>();
+const campaignOrdersCache = new Map<string, CampaignOrdersResult>();
 
 /** طلبات الحملة: العدد وشريط الحالات، مع حالات التحميل والفشل. */
 function CampaignOrders({ orders, loading }: { orders: RealOrders | null | undefined; loading: boolean }) {
@@ -1530,7 +1530,7 @@ function ProductDetail({
 
   // الطلبات الفعلية لكل حملة أثناء تشغيلها — تُجلب عند فتح الصف فقط (طلبات Meta).
   const cacheKey = `${productId}:${since}:${until}`;
-  const [orders, setOrders] = useState<Record<string, RealOrders | null> | null>(
+  const [result, setResult] = useState<CampaignOrdersResult | null>(
     () => campaignOrdersCache.get(cacheKey) ?? null,
   );
   const [ordersFailed, setOrdersFailed] = useState(false);
@@ -1541,17 +1541,30 @@ function ProductDetail({
     getCampaignRealOrders({ productId, campaignIds: idsKey.split(","), since, until })
       .then((r) => {
         campaignOrdersCache.set(cacheKey, r);
-        if (alive) setOrders(r);
+        if (alive) setResult(r);
       })
       .catch(() => alive && setOrdersFailed(true));
     return () => {
       alive = false;
     };
   }, [cacheKey, idsKey, productId, since, until]);
-  const ordersLoading = !orders && !ordersFailed;
+  const orders = result?.campaigns ?? null;
+  const summary = result?.summary ?? null;
+  const ordersLoading = !result && !ordersFailed;
+  const sumOf = (o: RealOrders) => ORDER_STATES.reduce((n, st) => n + o[st.key], 0);
   const presentStates = orders
-    ? ORDER_STATES.filter((st) => Object.values(orders).some((o) => o && o[st.key] > 0))
+    ? ORDER_STATES.filter(
+        (st) =>
+          Object.values(orders).some((o) => o && o[st.key] > 0) || (summary?.outside[st.key] ?? 0) > 0,
+      )
     : [];
+  const recon = summary && {
+    total: sumOf(summary.total),
+    inside: sumOf(summary.inside),
+    outside: sumOf(summary.outside),
+    overlap: summary.overlap,
+    column: Object.values(result!.campaigns).reduce((n, o) => n + (o ? sumOf(o) : 0), 0),
+  };
 
   return (
     <div className="pa-pd">
@@ -1643,6 +1656,53 @@ function ProductDetail({
               {formatCurrency(campTotal)} · {campDays} يوم حملة
             </span>
           </header>
+
+          {/* سطر المطابقة: من القطع إلى الطلبات إلى ما يخص الحملات وما لا يخصها */}
+          {ordersLoading ? (
+            <div className="pa-pd-recon">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="pa-pd-recon-item">
+                  <span className="pa-pd-skel" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            recon && (
+              <>
+                <div className="pa-pd-recon">
+                  <ReconItem label="القطع المباعة" value={p.totalQty} hint="كميات الطلبات المكتملة" />
+                  <ReconItem label="طلبات المنتج" value={recon.total} hint="كل الحالات الفعلية في الفترة" strong />
+                  <ReconItem
+                    label="أثناء الحملات"
+                    value={recon.inside}
+                    hint="وصلت وحملة واحدة على الأقل تصرف"
+                    color="var(--pa-blue)"
+                    share={recon.total > 0 ? recon.inside / recon.total : 0}
+                  />
+                  <ReconItem
+                    label="خارج الحملات"
+                    value={recon.outside}
+                    hint="وصلت والحملات كلها مطفأة"
+                    color="var(--pa-grey-blue)"
+                    share={recon.total > 0 ? recon.outside / recon.total : 0}
+                  />
+                </div>
+                <p className="pa-pd-recon-note">
+                  مجموع عمود الطلبات <b>{recon.column}</b>
+                  {recon.overlap > 0 ? (
+                    <>
+                      {" "}= {recon.inside} أثناء الحملات + <b>{recon.overlap}</b> معدودة في حملتين أو أكثر لتشغيلها في نفس
+                      الوقت.
+                    </>
+                  ) : (
+                    <> = عدد الطلبات أثناء الحملات (لا تداخل بين الحملات).</>
+                  )}
+                  {summary.partial && " تعذّر جلب أوقات بعض الحملات، فقد يظهر جزء من طلباتها خارج الحملات."}
+                </p>
+              </>
+            )
+          )}
+
           <div className="pa-pd-camps">
             <div className="pa-pd-camp pa-pd-camp--head">
               <span>#</span>
@@ -1672,6 +1732,19 @@ function ProductDetail({
                 </div>
               );
             })}
+            {/* الطلبات التي لا تتبع لأي حملة */}
+            {summary && (
+              <div className="pa-pd-camp pa-pd-camp--outside">
+                <span className="pa-pd-idx">—</span>
+                <span className="pa-pd-name" title="طلبات وصلت في ساعات لم تكن فيها أي حملة لهذا المنتج تصرف">
+                  طلبات خارج الحملات
+                </span>
+                <span className="pa-pd-days" />
+                <CampaignOrders orders={summary.outside} loading={false} />
+                <span className="pa-pd-share" />
+                <span className="pa-pd-amount pa-pd-muted">بلا صرف</span>
+              </div>
+            )}
           </div>
           <div className="pa-pd-camp-foot">
             {presentStates.length > 0 && (
@@ -1695,6 +1768,38 @@ function ProductDetail({
       <p className="pa-pd-note">
         التكلفة محسوبة حسب الدفعات (الأقدم أولاً) — FIFO. الإيراد الصافي موزّع نسبياً بعد خصم تكلفة التوصيل الفعلية.
       </p>
+    </div>
+  );
+}
+
+function ReconItem({
+  label,
+  value,
+  hint,
+  strong,
+  color,
+  share,
+}: {
+  label: string;
+  value: number;
+  hint: string;
+  strong?: boolean;
+  color?: string;
+  share?: number;
+}) {
+  return (
+    <div className={`pa-pd-recon-item${strong ? " pa-pd-recon-item--strong" : ""}`}>
+      <div className="pa-detail-label">{label}</div>
+      <div className="pa-pd-recon-val">
+        {value.toLocaleString("en-US")}
+        {share != null && <span className="pa-pd-recon-pct">{Math.round(share * 100)}%</span>}
+      </div>
+      {share != null && (
+        <span className="pa-pd-track" style={{ marginTop: 6 }}>
+          <span style={{ width: `${share * 100}%`, background: color }} />
+        </span>
+      )}
+      <div className="pa-pd-hint">{hint}</div>
     </div>
   );
 }
