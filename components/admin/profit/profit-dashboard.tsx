@@ -12,6 +12,8 @@ import {
   ChevronDown,
   ChevronLeft,
 } from "lucide-react";
+import { getCampaignRealOrders } from "@/lib/actions/insights.actions";
+import type { RealOrders } from "@/lib/meta/insights";
 import "./profit-dashboard.css";
 
 const tajawal = Tajawal({
@@ -1288,6 +1290,9 @@ export default function ProfitDashboard({
                           <tr>
                             <td colSpan={colSpan} className="pa-detail-cell">
                               <ProductDetail
+                                productId={p.productId}
+                                since={exportContext.from}
+                                until={exportContext.to}
                                 product={p}
                                 adCost={adCost}
                                 campaigns={campaignsByProduct?.[p.productId] ?? []}
@@ -1460,11 +1465,51 @@ function Kpi({
 }
 
 /** لوحة تفاصيل المنتج عند فتح صفّه: اقتصاديات الوحدة، الكميات، وحملاته. */
+/** ألوان حالات الطلبات الفعلية — نفس ترتيب ولغة بطاقات الأداء في صفحة التسويق. */
+const ORDER_STATES: { key: keyof RealOrders; label: string; color: string }[] = [
+  { key: "home", label: "الرئيسية", color: "oklch(0.68 0.14 230)" },
+  { key: "pending", label: "معلق", color: "oklch(0.75 0.15 75)" },
+  { key: "completed", label: "مكتمل", color: "var(--pa-green)" },
+  { key: "returned", label: "راجع", color: "var(--pa-danger)" },
+  { key: "returnReceived", label: "استلام مرتجع", color: "oklch(0.6 0.17 300)" },
+];
+
+// نتائج محمّلة سابقاً (منتج + فترة) — فتح الصف وإغلاقه لا يعيد الجلب من Meta.
+const campaignOrdersCache = new Map<string, Record<string, RealOrders | null>>();
+
+/** طلبات الحملة: العدد وشريط الحالات، مع حالات التحميل والفشل. */
+function CampaignOrders({ orders, loading }: { orders: RealOrders | null | undefined; loading: boolean }) {
+  if (loading) return <span className="pa-pd-skel" aria-label="جارٍ العدّ" />;
+  if (!orders) return <span className="pa-pd-muted" title="تعذّر جلب أوقات تشغيل الحملة من Meta">—</span>;
+  const total = ORDER_STATES.reduce((n, st) => n + orders[st.key], 0);
+  if (total === 0) return <span className="pa-pd-muted">0</span>;
+  const present = ORDER_STATES.filter((st) => orders[st.key] > 0);
+  return (
+    <span
+      className="pa-pd-orders"
+      title={present.map((st) => `${st.label}: ${orders[st.key]}`).join(" · ")}
+    >
+      <b>{total}</b>
+      <span className="pa-pd-ostack">
+        {present.map((st) => (
+          <span key={st.key} style={{ width: `${(orders[st.key] / total) * 100}%`, background: st.color }} />
+        ))}
+      </span>
+    </span>
+  );
+}
+
 function ProductDetail({
+  productId,
+  since,
+  until,
   product: p,
   adCost,
   campaigns,
 }: {
+  productId: string;
+  since: string;
+  until: string;
   product: { totalQty: number; returnedQty: number; totalRevenue: number; totalCost: number; totalProfit: number };
   adCost: number;
   campaigns: { campaignId: string; campaignName: string; amount: number; days: number }[];
@@ -1482,6 +1527,31 @@ function ProductDetail({
   const campTotal = campaigns.reduce((s, c) => s + c.amount, 0);
   const campDays = campaigns.reduce((s, c) => s + c.days, 0);
   const sorted = [...campaigns].sort((a, b) => b.amount - a.amount);
+
+  // الطلبات الفعلية لكل حملة أثناء تشغيلها — تُجلب عند فتح الصف فقط (طلبات Meta).
+  const cacheKey = `${productId}:${since}:${until}`;
+  const [orders, setOrders] = useState<Record<string, RealOrders | null> | null>(
+    () => campaignOrdersCache.get(cacheKey) ?? null,
+  );
+  const [ordersFailed, setOrdersFailed] = useState(false);
+  const idsKey = sorted.map((c) => c.campaignId).join(",");
+  useEffect(() => {
+    if (!idsKey || campaignOrdersCache.has(cacheKey)) return;
+    let alive = true;
+    getCampaignRealOrders({ productId, campaignIds: idsKey.split(","), since, until })
+      .then((r) => {
+        campaignOrdersCache.set(cacheKey, r);
+        if (alive) setOrders(r);
+      })
+      .catch(() => alive && setOrdersFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [cacheKey, idsKey, productId, since, until]);
+  const ordersLoading = !orders && !ordersFailed;
+  const presentStates = orders
+    ? ORDER_STATES.filter((st) => Object.values(orders).some((o) => o && o[st.key] > 0))
+    : [];
 
   return (
     <div className="pa-pd">
@@ -1578,6 +1648,7 @@ function ProductDetail({
               <span>#</span>
               <span>الحملة</span>
               <span>الأيام</span>
+              <span>الطلبات</span>
               <span>الحصة من الصرف</span>
               <span>الصرف</span>
             </div>
@@ -1590,6 +1661,7 @@ function ProductDetail({
                     {c.campaignName}
                   </span>
                   <span className="pa-pd-days">{c.days} يوم</span>
+                  <CampaignOrders orders={orders?.[c.campaignId]} loading={ordersLoading} />
                   <span className="pa-pd-share">
                     <span className="pa-pd-track">
                       <span style={{ width: `${share}%`, background: "var(--pa-blue)" }} />
@@ -1600,6 +1672,22 @@ function ProductDetail({
                 </div>
               );
             })}
+          </div>
+          <div className="pa-pd-camp-foot">
+            {presentStates.length > 0 && (
+              <span className="pa-pd-legend" style={{ marginTop: 0 }}>
+                {presentStates.map((st) => (
+                  <span key={st.key} className="pa-pd-leg">
+                    <i style={{ background: st.color }} />
+                    {st.label}
+                  </span>
+                ))}
+              </span>
+            )}
+            <span>
+              الطلبات = طلبات المنتج التي وصلت أثناء تشغيل الحملة فعلاً (ساعات صرفها). حملتان تعملان في نفس الوقت
+              تعدّان نفس الطلب، فلا تُجمع أرقامهما.
+            </span>
           </div>
         </section>
       )}

@@ -329,3 +329,56 @@ export async function setAdActive(
     };
   }
 }
+
+/**
+ * الطلبات الفعلية لكل حملة من حملات منتج في صفحة الأرباح — نفس منطق بطاقات
+ * الأداء: طلبات المنتج التي وصلت أثناء تشغيل الحملة فعلاً (ساعات صرفها) داخل
+ * الفترة [since, until] (أيام بغداد، شاملة). null لحملة تعذّر جلب فترات تشغيلها.
+ */
+export async function getCampaignRealOrders(input: {
+  productId: string;
+  campaignIds: string[];
+  since: string;
+  until: string;
+}): Promise<Record<string, RealOrders | null>> {
+  await requireAdmin();
+  const ids = [...new Set(input.campaignIds)].slice(0, 100);
+  const out: Record<string, RealOrders | null> = Object.fromEntries(ids.map((id) => [id, null]));
+  const conn = await prisma.metaConnection.findUnique({ where: { id: "default" } });
+  const token = conn?.userAccessToken;
+  if (!token || !ids.length || !/^\d{4}-\d{2}-\d{2}$/.test(input.since) || !/^\d{4}-\d{2}-\d{2}$/.test(input.until))
+    return out;
+
+  const tzByAccount = new Map(
+    (await getAllAdAccounts(token).catch(() => [])).map((a) => [a.accountId, a.tzOffset]),
+  );
+  const period: InsightsPeriod = { since: input.since, until: input.until };
+  const withRetry = <T,>(f: () => Promise<T>) =>
+    f().catch(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return f();
+    });
+
+  const resolved = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const camp = await withRetry(() =>
+          graphGet<{ account_id?: string; effective_status?: string }>(id, token, {
+            fields: "account_id,effective_status",
+          }),
+        );
+        const tz = tzByAccount.get(camp.account_id ?? "") ?? 3;
+        const map = await withRetry(() => fetchRunWindows(id, token, period, tz));
+        let windows = map.get(id) ?? [];
+        if (camp.effective_status === "ACTIVE") windows = extendActive(windows, Date.now());
+        return { id, windows };
+      } catch {
+        return null; // غير حاجز — تظهر الحملة بلا عدد
+      }
+    }),
+  );
+  const targets = resolved.filter((r): r is { id: string; windows: Window[] } => r !== null);
+  const counts = await countRealOrders(targets.map((t) => ({ productId: input.productId, windows: t.windows })));
+  targets.forEach((t, i) => (out[t.id] = counts[i]));
+  return out;
+}
