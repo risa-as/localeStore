@@ -1507,15 +1507,39 @@ function OrderRecon({ recon, mine }: { recon: { total: number; others: number; o
     { label: "حملات أخرى", value: recon.others, dot: "bg-purple-500", hint: "أثناء حملات أخرى لنفس المنتج فقط" },
     { label: "خارج الحملات", value: recon.outside, dot: "bg-muted-foreground/40", hint: "والحملات كلها مطفأة" },
   ];
+  // مطويّ افتراضياً — رقم «طلبات فعلية» أعلاه هو المؤشر؛ المطابقة عند الطلب فقط.
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-expanded={false}
+        className="w-full flex items-center justify-between gap-2 rounded-lg border border-dashed px-2.5 h-7 text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+      >
+        <span>
+          مطابقة طلبات المنتج في الفترة <span className="font-bold tabular-nums text-foreground">({num(recon.total)})</span>
+        </span>
+        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+      </button>
+    );
   return (
     <div
       className="rounded-lg border bg-muted/30 p-2.5 space-y-2"
       title="كل طلبات المنتج في الفترة مقسّمة: ما وصل أثناء هذه الحملة، وما وصل أثناء حملات أخرى للمنتج فقط، وما وصل والحملات كلها مطفأة."
     >
-      <div className="flex items-baseline justify-between gap-2 text-[11px]">
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        aria-expanded
+        className="w-full flex items-center justify-between gap-2 text-[11px]"
+      >
         <span className="text-muted-foreground">طلبات المنتج في الفترة</span>
-        <span className="font-bold tabular-nums text-sm text-foreground">{num(recon.total)}</span>
-      </div>
+        <span className="flex items-center gap-1">
+          <span className="font-bold tabular-nums text-sm text-foreground">{num(recon.total)}</span>
+          <ChevronDown className="w-3.5 h-3.5 rotate-180 text-muted-foreground" />
+        </span>
+      </button>
       <div className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
         {parts
           .filter((x) => x.value > 0)
