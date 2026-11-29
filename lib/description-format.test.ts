@@ -21,3 +21,20 @@ it("keeps a plain one-line description as a single paragraph", () => {
 it("does not treat 'label: text' as a point outside a section", () => {
   expect(formatDescription("المادة: ستانلس ستيل")[0].type).toBe("para");
 });
+
+const cutter = "قطاعة الأنابيب الاحترافية المدمجة..\nقطع نظيف ودقيق بدون عناء!\n\nلكل فني صيانة، سباك، أو ميكانيكي يبحث عن السرعة والدقة في العمل.\n\n📦 مميزات القطاعة الاحترافية:قطع دقيق ونظيف: مزودة بشفرة دائرية حادة.\n\nاستخدامات متعددة: مخصصة لقطع مجموعة واسعة من المواسير.\n\nمثالية للأماكن الضيقة: تصميم مدمج.\n\n💰 السعر:سعر القطعة الواحدة: 20,000 دينار فقط!\nالتوصيل: مجاني لجميع محافظات العراق!\n\n🔥 اختصر وقتك وانجز عملك بدقة عالية.. اطلبها الآن!";
+
+it("repairs a heading glued to its first point and keeps plain facts in the facts card", () => {
+  const b = formatDescription(cutter);
+  expect(b.map((x) => x.type)).toEqual(["para", "para", "para", "heading", "point", "point", "point", "fact", "fact", "fact"]);
+  expect(b[3]).toEqual({ type: "heading", emoji: "📦", text: "مميزات القطاعة الاحترافية" });
+  expect(b[4]).toMatchObject({ title: "قطع دقيق ونظيف" });
+  expect(b[7]).toEqual({ type: "fact", emoji: "💰", text: "السعر:سعر القطعة الواحدة: 20,000 دينار فقط!" });
+  expect(b[8]).toEqual({ type: "fact", emoji: null, text: "التوصيل: مجاني لجميع محافظات العراق!" });
+});
+
+it("keeps a point with a second colon inside a section as one point", () => {
+  const b = formatDescription("📦 المميزات:\nمقبض مريح: مصمم لراحة اليد: مع عجلة تدوير");
+  expect(b.map((x) => x.type)).toEqual(["heading", "point"]);
+  expect(b[1]).toMatchObject({ title: "مقبض مريح", text: "مصمم لراحة اليد: مع عجلة تدوير" });
+});

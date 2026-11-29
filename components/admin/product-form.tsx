@@ -23,10 +23,10 @@ import {
 import slugify from "slugify";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
 import { createProduct, updateProduct } from "@/lib/actions/product.actions";
 import RelatedProductsPicker from "./related-products-picker";
 import ProductAddonsEditor from "./product-addons-editor";
+import ProductDescriptionEditor from "./product-description-editor";
 import { Card, CardContent } from "../ui/card";
 import Image from "next/image";
 import Link from "next/link";
@@ -542,10 +542,12 @@ const ProductForm = ({
                 <FormItem className="w-full">
                   <FormLabel>{t('description')}</FormLabel>
                   <FormControl>
-                    <Textarea
-                      className="resize-none"
+                    <ProductDescriptionEditor
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
                       placeholder={t('placeholderDescription')}
-                      {...field}
+                      disabled={form.formState.isSubmitting}
                     />
                   </FormControl>
                   <FormMessage />

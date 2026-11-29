@@ -52,8 +52,8 @@ export function ProductDescription({ text }: { text: string }) {
             <div key={i} className="rounded-2xl bg-white/70 border border-slate-100 shadow-sm divide-y divide-slate-100">
               {g.items.map((f, j) => (
                 <p key={j} className="flex items-start gap-3 px-4 py-3 leading-relaxed text-slate-700">
-                  <span className="text-lg leading-6 shrink-0" aria-hidden>
-                    {f.emoji}
+                  <span className="text-lg leading-6 shrink-0 w-6 text-center text-slate-400" aria-hidden>
+                    {f.emoji ?? "•"}
                   </span>
                   <span className="font-medium">{f.text}</span>
                 </p>
