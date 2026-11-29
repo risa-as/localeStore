@@ -191,7 +191,7 @@ export function generatePassword(length = 20): string {
 
 /** تقدير بسيط لقوة كلمة السر الرئيسية. */
 export function masterPasswordIssue(pw: string): string | null {
-  if (pw.length < 12) return "١٢ حرفاً على الأقل — جملة من عدة كلمات أفضل";
+  if (pw.length < 8) return "٨ أحرف على الأقل — الأطول أقوى";
   if (/^(.)\1+$/.test(pw)) return "لا تكرّر نفس الحرف";
   return null;
 }
