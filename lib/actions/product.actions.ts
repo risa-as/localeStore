@@ -1,6 +1,7 @@
 "use server";
 import { requireAdministrator, requireStaff } from "@/lib/authorization";
 import { prisma } from "@/db/prisma";
+import { getAddonRemaining, syncProductAddons } from "@/lib/addons";
 import { convertToPlainObject, formatError } from "../utils";
 import { LATEST_PRODUCTS_LIMIT, PAGE_SIZE } from "../constants";
 import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
@@ -30,6 +31,14 @@ export const getProductBySlug = unstable_cache(
   async (slug: string) => {
     const data = await prisma.product.findFirst({
       where: { slug, isArchived: false },
+      // للزبون: الإضافات المفعّلة فقط وبلا الكلفة أو المخزون.
+      include: {
+        addons: {
+          where: { isActive: true },
+          orderBy: { sortOrder: "asc" },
+          select: { id: true, name: true, description: true, price: true },
+        },
+      },
     });
     return convertToPlainObject(data) as any;
   },
@@ -41,9 +50,13 @@ export const getProductBySlug = unstable_cache(
 export async function getProductById(productId: string) {
   const data = await prisma.product.findFirst({
     where: { id: productId },
+    include: { addons: { orderBy: { sortOrder: "asc" } } },
   });
-
-  return convertToPlainObject(data) as any;
+  // المتبقي لكل إضافة — يُعرض في نموذج التعديل مع إشارة «نفدت».
+  const remaining = await getAddonRemaining(data?.addons ?? []);
+  return convertToPlainObject(
+    data && { ...data, addons: data.addons.map((a) => ({ ...a, remaining: remaining.get(a.id) ?? a.stock })) },
+  ) as any;
 }
 
 export async function getRelatedProductOptions() {
@@ -167,7 +180,7 @@ export async function deleteProduct(id: string) {
 export async function createProduct(data: z.infer<typeof insertProductSchema>) {
   await requireStaff();
   try {
-    const product = insertProductSchema.parse(data);
+    const { addons, ...product } = insertProductSchema.parse(data);
 
     // Create the product AND its opening batch in one transaction, so the
     // quantity entered here shows up on /admin/batches and feeds the FEFO cost
@@ -179,6 +192,7 @@ export async function createProduct(data: z.infer<typeof insertProductSchema>) {
     // `Product.stock == SUM(batch.quantity)` true from creation onwards.
     await prisma.$transaction(async (tx) => {
       const created = await tx.product.create({ data: product });
+      await syncProductAddons(tx, created.id, addons);
 
       if (created.stock > 0) {
         await tx.productBatch.create({
@@ -227,11 +241,14 @@ export async function updateProduct(data: z.infer<typeof updateProductSchema>) {
     // inventory changes go through /admin/batches (add / edit / delete a batch),
     // which updates both sides atomically.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { stock: _ignoredStock, ...productWithoutStock } = product;
+    const { stock: _ignoredStock, addons, ...productWithoutStock } = product;
 
-    await prisma.product.update({
-      where: { id: product.id },
-      data: productWithoutStock,
+    await prisma.$transaction(async (tx) => {
+      await tx.product.update({
+        where: { id: product.id },
+        data: productWithoutStock,
+      });
+      await syncProductAddons(tx, product.id, addons);
     });
 
     revalidatePath("/admin/products");

@@ -41,6 +41,8 @@ type DraftItem = {
     lineTotal?: number | null;
     selectedColor?: string | null;
     catalog?: CatalogProduct;
+    /** إضافات الزبون (للعرض والإجمالي فقط؛ حذف المنتج يحذف إضافاته). */
+    addons?: { id: string; name: string; qty: number; price: number | string; soldOut?: boolean }[];
 };
 
 export default function UpdateOrderForm({
@@ -66,8 +68,9 @@ export default function UpdateOrderForm({
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<CatalogProduct[] | null>(null);
     const [isSearching, startSearch] = useTransition();
+    const addonsSum = (item: DraftItem) => (item.addons ?? []).reduce((s, a) => s + Number(a.price) * a.qty, 0);
     const subtotal = (lines: DraftItem[]) => lines.reduce(
-        (sum, item) => sum + (item.lineTotal ?? item.price * item.qty), 0,
+        (sum, item) => sum + (item.lineTotal ?? item.price * item.qty) + addonsSum(item), 0,
     );
 
     const form = useForm<Order>({
@@ -275,6 +278,16 @@ export default function UpdateOrderForm({
                                         {item.catalog && <p className="text-xs leading-5 text-muted-foreground">
                                             {formatCurrency(item.lineTotal ?? item.price * item.qty)}
                                         </p>}
+                                        {!!item.addons?.length && (
+                                            <ul className="mt-1 space-y-0.5">
+                                                {item.addons.map(a => (
+                                                    <li key={a.id} className={`text-xs ${a.soldOut ? "text-red-600" : "text-sky-700 dark:text-sky-400"}`}>
+                                                        + {a.name} ×{a.qty} · {formatCurrency(Number(a.price) * a.qty)}
+                                                        {a.soldOut && " · نفدت"}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
                                     </div>
                                     {!!item.catalog?.colors.length && (
                                         <Select value={item.selectedColor ?? ""} disabled={isPending}

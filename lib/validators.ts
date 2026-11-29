@@ -10,6 +10,18 @@ const currency = z
   );
 
 // Schema for inserting products
+// إضافة اختيارية للمنتج (تُحرَّر داخل نموذج المنتج). id موجود للإضافات المحفوظة.
+export const productAddonSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(2, "اسم الإضافة حرفان على الأقل").max(80),
+  description: z.string().trim().max(300).optional().default(""),
+  price: currency,
+  costPrice: currency,
+  stock: z.coerce.number().int().min(0, "المخزون لا يكون سالباً"),
+  isActive: z.boolean().optional().default(true),
+});
+export const MAX_PRODUCT_ADDONS = 12;
+
 export const insertProductSchema = z.object({
   relatedProductIds: z.array(z.string().uuid()).max(MAX_RELATED_PRODUCTS).optional().default([]),
   name: z.string().min(3, "Name must be at least 3 characters"),
@@ -25,6 +37,7 @@ export const insertProductSchema = z.object({
   shippingPrice: currency,
   costPrice: currency,
   offers: z.string().optional(),
+  addons: z.array(productAddonSchema).max(MAX_PRODUCT_ADDONS).optional().default([]),
 });
 
 // Custom schema for Iraqi phone number

@@ -116,6 +116,27 @@ const OrderRow = memo(function OrderRow({
               .map((item: any) => `${item.name} ×${item.qty ?? 1}`)
               .join("، ")
           : t("noItems")}
+        {/* الإضافات التي اختارها الزبون — مع «نفدت» حتى تُجهَّز قبل التوصيل */}
+        {order.orderitems?.some((item: any) => item.addons?.length) && (
+          <span className="mt-1 flex flex-wrap gap-1">
+            {order.orderitems.flatMap((item: any) =>
+              (item.addons ?? []).map((a: any) => (
+                <span
+                  key={a.id}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                    a.soldOut
+                      ? "border-red-300 bg-red-50 text-red-700"
+                      : "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-300"
+                  }`}
+                  title={a.soldOut ? "الإضافة نفدت من المخزون — الطلب مقبول، جهّزها قبل التوصيل" : "إضافة"}
+                >
+                  + {a.name} ×{a.qty}
+                  {a.soldOut && <b>· نفدت</b>}
+                </span>
+              )),
+            )}
+          </span>
+        )}
         {shortItems && shortItems.length > 0 && (
           <span
             className="mt-1 flex w-fit items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700"

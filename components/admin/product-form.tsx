@@ -26,6 +26,7 @@ import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { createProduct, updateProduct } from "@/lib/actions/product.actions";
 import RelatedProductsPicker from "./related-products-picker";
+import ProductAddonsEditor from "./product-addons-editor";
 import { Card, CardContent } from "../ui/card";
 import Image from "next/image";
 import Link from "next/link";
@@ -107,7 +108,9 @@ const ProductForm = ({
       type === "Update" ? updateProductSchema : insertProductSchema
     ) as Resolver<ProductFormValues>,
     defaultValues:
-      product && type === "Update" ? product : productDefaultValues,
+      product && type === "Update"
+        ? ({ ...product, addons: product.addons ?? [] } as ProductFormValues)
+        : (productDefaultValues as unknown as ProductFormValues),
   });
   const onSubmit: SubmitHandler<ProductFormValues> = async (values) => {
     // On Create Product
@@ -148,6 +151,7 @@ const ProductForm = ({
   const images = form.watch("images");
   const isFeatured = form.watch("isFeatured");
   const banner = form.watch("banner");
+  const addons = form.watch("addons");
 
   return (
     <Form {...form}>
@@ -549,6 +553,18 @@ const ProductForm = ({
               )}
             />
           </div>
+          <Card>
+            <CardContent className="pt-5">
+              <ProductAddonsEditor
+                control={form.control}
+                register={form.register}
+                errors={form.formState.errors}
+                watchAddons={addons as never}
+                saved={product?.addons}
+                disabled={form.formState.isSubmitting}
+              />
+            </CardContent>
+          </Card>
           <div>
             <Button
               type="submit"

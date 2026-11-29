@@ -49,6 +49,7 @@ export const productDefaultValues = {
   isFeatured: false,
   banner: null,
   offers: "",
+  addons: [],
 };
 
 export const USER_ROLES = process.env.USER_ROLES

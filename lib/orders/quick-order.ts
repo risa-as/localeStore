@@ -4,6 +4,7 @@ import { computeItemsPriceTotal, computeOrderPricing } from "@/lib/pricing";
 import { reserveOrderStock } from "./reservations";
 import { appendNote, decideItemMerge, decideShippingUpdate, differentAddressNote, duplicateNote } from "./merge-policy";
 import { sendOrderConfirmation } from "@/lib/whatsapp";
+import { orderAddonsRevenue, resolveAddonSelection } from "@/lib/addons";
 import { quickOrderCustomerSchema, quickOrderLinesSchema, type QuickOrderCustomer, type QuickOrderLine } from "./quick-order-input";
 import type { z } from "zod";
 
@@ -16,8 +17,11 @@ type Options = {
 };
 
 /** Shared checkout for landing pages and staff-assisted social orders. */
-export async function submitQuickOrder(input: QuickOrderData, productId: string, options: Options) {
-  return submitQuickOrderItems(input, [{ productId, quantity: input.quantity, selectedColor: input.selectedColor }], options);
+export async function submitQuickOrder(
+  input: QuickOrderData, productId: string, options: Options,
+  addons: { addonId: string; qty: number }[] = [],
+) {
+  return submitQuickOrderItems(input, [{ productId, quantity: input.quantity, selectedColor: input.selectedColor, addons }], options);
 }
 
 /** Save one or more distinct products in a single order and reservation. */
@@ -29,7 +33,8 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
   // Preserve the existing receipt format for single-item orders. Reordering a
   // multi-item draft must not change its identity on a retry.
   const snapshot = JSON.stringify(single
-    ? { ...data, quantity: single.quantity, selectedColor: single.selectedColor, productId: single.productId }
+    ? { ...data, quantity: single.quantity, selectedColor: single.selectedColor, productId: single.productId,
+        ...(single.addons?.length ? { addons: single.addons } : {}) }
     : { ...data, items: [...requested].sort((a, b) => a.productId.localeCompare(b.productId)) });
   const result = await prisma.$transaction(async tx => {
     // Serialize same-phone submissions before looking for a recent order.
@@ -66,6 +71,13 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
         shippingPrice: product.shippingPrice,
       };
     });
+    // الإضافات المختارة لكل منتج — لقطة الاسم والسعر والكلفة من الإضافة الحالية.
+    const addonsByProduct = new Map<string, Awaited<ReturnType<typeof resolveAddonSelection>>>();
+    for (const line of requested) addonsByProduct.set(line.productId, await resolveAddonSelection(tx, line.productId, line.addons));
+    const createAddons = async (orderId: string, productIds: string[]) => {
+      const rows = productIds.flatMap(productId => (addonsByProduct.get(productId) ?? []).map(a => ({ ...a, orderId, productId })));
+      if (rows.length) await tx.orderItemAddon.createMany({ data: rows });
+    };
     const actualShippingCost = async () => {
       const settings = await tx.shippingSettings.upsert({ where: { id: "default" }, create: { id: "default", baghdadCost: 4, othersCost: 5 }, update: {} });
       return Number(data.governorate === "Baghdad" ? settings.baghdadCost : settings.othersCost);
@@ -84,11 +96,13 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
       kind = additions.length ? "merged" : "duplicate";
       if (shipping.kind === "keep") notes = appendNote(notes, differentAddressNote(shipping.incoming));
       if (additions.length) await tx.orderItem.createMany({ data: additions.map(item => ({ ...item, orderId: recent.id })) });
+      await createAddons(recent.id, additions.map(item => item.productId));
       const items = [...recent.orderitems, ...additions];
       const itemsPrice = computeItemsPriceTotal(items.map(item => ({ productId: item.productId, unitPrice: Number(item.price), quantity: item.qty })), new Map([...productsById].map(([id, product]) => [id, product.offers])));
       const shippingPrice = items.length ? Math.max(...items.map(item => Number(item.shippingPrice))) : 0;
+      const addonsPrice = await orderAddonsRevenue(tx, recent.id);
       await tx.order.update({ where: { id: recent.id }, data: {
-        totalPrice: itemsPrice + shippingPrice, shippingPrice, quantity: items.reduce((sum, item) => sum + item.qty, 0), notes,
+        totalPrice: itemsPrice + addonsPrice + shippingPrice, shippingPrice, quantity: items.reduce((sum, item) => sum + item.qty, 0), notes,
         ...(shipping.kind === "update" ? { fullName: data.fullName, governorate: data.governorate, address: data.address, actualShippingCost: await actualShippingCost() } : {}),
         // A staff-assisted order belongs to the customer; never reassign it to the operator.
         ...(options.userId ? { userId: options.userId } : {}),
@@ -97,13 +111,15 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
     } else {
       const itemsPrice = computeItemsPriceTotal(requestedItems.map(item => ({ productId: item.productId, unitPrice: Number(item.price), quantity: item.qty })), new Map(requestedItems.map(item => [item.productId, item.offersSnapshot])));
       const shippingPrice = Math.max(...requestedItems.map(item => Number(item.shippingPrice)));
+      const addonsPrice = [...addonsByProduct.values()].flat().reduce((sum, a) => sum + Number(a.price) * a.qty, 0);
       const order = await tx.order.create({ data: {
-        ...data, quantity, totalPrice: itemsPrice + shippingPrice, shippingPrice,
+        ...data, quantity, totalPrice: itemsPrice + addonsPrice + shippingPrice, shippingPrice,
         status: options.banned ? "banned" : "home", actualShippingCost: await actualShippingCost(),
         userId: options.userId, ip: options.ip,
       } });
       orderId = order.id; kind = "created";
       await tx.orderItem.createMany({ data: requestedItems.map(item => ({ ...item, orderId })) });
+      await createAddons(orderId, requestedItems.map(item => item.productId));
     }
     await reserveOrderStock(tx, orderId);
     if (options.receipt) await tx.socialInboxOrder.create({ data: { ...options.receipt, snapshot, orderId } });
@@ -113,9 +129,9 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
   // Sending is outside the transaction; a duplicate or an HTTP retry never sends again.
   if (result.kind !== "duplicate") {
     try {
-      const order = await prisma.order.findUnique({ where: { id: result.orderId }, include: { orderitems: true } });
+      const order = await prisma.order.findUnique({ where: { id: result.orderId }, include: { orderitems: { include: { addons: true } } } });
       if (order) await sendOrderConfirmation({ fullName: order.fullName, phoneNumber: order.phoneNumber,
-        product: order.orderitems.map(item => item.name).join(" + "), quantity: order.quantity,
+        product: order.orderitems.flatMap(item => [item.name, ...item.addons.map(a => `${a.name}${a.qty > 1 ? ` ×${a.qty}` : ""}`)]).join(" + "), quantity: order.quantity,
         itemsPrice: Number(order.totalPrice) - Number(order.shippingPrice), shippingPrice: Number(order.shippingPrice) });
     } catch (error) { console.error("Quick-order confirmation failed", error); }
   }

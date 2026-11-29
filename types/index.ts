@@ -11,7 +11,20 @@ import {
   insertCategorySchema,
 } from "@/lib/validators";
 
-export type Product = z.infer<typeof insertProductSchema> & {
+/** إضافة كما تصل للواجهة — للزبون: id/name/description/price فقط؛ للإدارة: مع الكلفة والمخزون والمتبقي. */
+export type ProductAddonView = {
+  id: string;
+  name: string;
+  description: string;
+  price: string;
+  costPrice?: string;
+  stock?: number;
+  isActive?: boolean;
+  remaining?: number;
+};
+
+export type Product = Omit<z.infer<typeof insertProductSchema>, "addons"> & {
+  addons?: ProductAddonView[];
   id: string;
   rating: string;
   numReviews: number;

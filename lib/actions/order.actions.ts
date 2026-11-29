@@ -1,5 +1,6 @@
 "use server";
 import { submitQuickOrder } from "@/lib/orders/quick-order";
+import { addonsTotals, markAddonStock, orderAddonsRevenue } from "@/lib/addons";
 import { reserveOrderStock } from "@/lib/orders/reservations";
 import { syncModonOrders as syncModonOrdersInternal } from "@/lib/orders/internal-operations";
 import { requireStaff, requireAdministrator, requireUser } from "@/lib/authorization";
@@ -203,6 +204,7 @@ function customerOrderError(error: unknown) {
 export async function createQuickOrder(
   data: z.infer<typeof insertOrderSchema>,
   productId: string,
+  addons: { addonId: string; qty: number }[] = [],
 ) {
   try {
     const orderData = insertOrderSchema.parse(data);
@@ -212,7 +214,7 @@ export async function createQuickOrder(
     const isFraud = staff ? false : await checkForFraud(ip || "", orderData.phoneNumber, orderData.governorate);
     const result = await submitQuickOrder(orderData, productId, {
       userId: session?.user?.id, ip, banned: isFraud, canMerge: hasOrderAccess,
-    });
+    }, addons);
     const cookieStore = await cookies();
     cookieStore.set("guest-shipping-info", JSON.stringify({
       fullName: orderData.fullName, streetAddress: orderData.address, city: orderData.governorate,
@@ -659,10 +661,10 @@ export async function getAllOrders({
 
     // 4. Fetch full data for the page
     // Note: findMany with 'in' does NOT guarantee order. We must re-sort manually.
-    const pageData = await prisma.order.findMany({
+    const pageData = await markAddonStock(await prisma.order.findMany({
       where: { id: { in: slicedIds } },
-      include: { orderitems: true },
-    });
+      include: { orderitems: { include: { addons: true } } },
+    }));
 
     // Re-sort to match the sliced order
     const sortedPageData = slicedIds.map(
@@ -676,17 +678,17 @@ export async function getAllOrders({
   }
 
   // Default Sorting (Date)
-  const data = await prisma.order.findMany({
+  const data = await markAddonStock(await prisma.order.findMany({
     where: {
       ...queryFilter,
     },
     include: {
-      orderitems: true,
+      orderitems: { include: { addons: true } },
     },
     orderBy: { createdAt: "desc" },
     take: limit,
     skip: (page - 1) * limit,
-  });
+  }));
 
   const dataCount = await prisma.order.count({ where: queryFilter });
   return {
@@ -917,6 +919,8 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${order.id}::uuid FOR UPDATE`;
       const locked = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { orderitems: true } });
+      // الإضافات جزء من قيمة الطلب — قبل التعديل (لحساب الخصم) وبعده (حذف منتج يحذف إضافاته).
+      const addonsBefore = await orderAddonsRevenue(tx, order.id);
       const existingItems = new Map(locked.orderitems.map(item => [item.productId, item]));
       const addedIds = new Set(additions.map(item => item.productId));
       if (addedIds.size !== additions.length || [...addedIds].some(id => existingItems.has(id) || removedIds.includes(id))) {
@@ -993,9 +997,10 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
       if (newQuantity > 2147483647) throw new Error("إجمالي الكمية أكبر من الحد المسموح.");
       const subtotal = (items: typeof updatedItems) =>
         items.reduce((sum, item) => sum + Number(item.lineTotal ?? Number(item.price) * item.qty), 0);
-      const gross = subtotal(updatedItems) + Number(order.shippingPrice);
+      const addonsAfter = await orderAddonsRevenue(tx, order.id);
+      const gross = subtotal(updatedItems) + addonsAfter + Number(order.shippingPrice);
       if (order.recalculateTotal) {
-        const discount = subtotal(locked.orderitems) + Number(locked.shippingPrice) - Number(locked.totalPrice);
+        const discount = subtotal(locked.orderitems) + addonsBefore + Number(locked.shippingPrice) - Number(locked.totalPrice);
         freshTotalPrice = Math.max(0, Math.round((gross - discount) * 100) / 100);
       }
       if (itemsChanged) await reallocateDispatchedOrder(tx, order.id);
@@ -1505,6 +1510,7 @@ export async function getOrderProfitStats({
             costTotal: true,
             lineTotal: true,
             shippingPrice: true,
+            addons: { select: { price: true, costPrice: true, qty: true } },
           },
         },
       },
@@ -1611,10 +1617,10 @@ export async function getOrderProfitStats({
     const orderNetRevenue = Number(order.totalPrice) - actualShipping;
 
     // Distribute proportionally among items (handles multi-product + bundle discounts)
-    const rawItemsTotal = orderItems.reduce(
-      (sum, i) => sum + Number(i.lineTotal ?? Number(i.price) * i.qty),
-      0,
-    );
+    // قيمة البند = سعر المنتج (بعد العروض) + إضافاته — الإضافات تُنسب لمنتجها.
+    const itemRaw = (i: (typeof orderItems)[number]) =>
+      Number(i.lineTotal ?? Number(i.price) * i.qty) + addonsTotals(i.addons).revenue;
+    const rawItemsTotal = orderItems.reduce((sum, i) => sum + itemRaw(i), 0);
 
     // Flag orders that do not add up. Tolerance is 1 IQD (values are stored in
     // thousands), which is well below any real rounding.
@@ -1632,7 +1638,7 @@ export async function getOrderProfitStats({
     }
 
     for (const item of orderItems) {
-      const rawRevenue = Number(item.lineTotal ?? Number(item.price) * item.qty);
+      const rawRevenue = itemRaw(item);
       const revenue =
         rawItemsTotal > 0
           ? (rawRevenue / rawItemsTotal) * orderNetRevenue
@@ -1649,6 +1655,9 @@ export async function getOrderProfitStats({
           fefoFallbackQty += ctx.saleFallbackQty.get(key) ?? 0;
         }
       }
+
+      // كلفة الإضافات (لقطة وقت الطلب) فوق كلفة المنتج.
+      cost += addonsTotals(item.addons).cost;
 
       const profit = revenue - cost;
       orderProfit += profit;

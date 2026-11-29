@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -29,6 +29,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { computeOrderPricing } from "@/lib/pricing";
+import { AddonsPicker, OrderSummary } from "./addons-picker";
 
 interface QuickOrderFormProps {
     product: Product;
@@ -58,6 +60,14 @@ export function QuickOrderForm({ product, availableStock }: QuickOrderFormProps)
 
     const quantity = form.watch("quantity") as number;
 
+    // الإضافات: { addonId: العدد } — تظهر فقط إن كان للمنتج إضافات مفعّلة.
+    const addons = product.addons ?? [];
+    const [addonQty, setAddonQty] = useState<Record<string, number>>({});
+    const productTotal = computeOrderPricing({
+        quantity, unitPrice: Number(product.price), shippingPrice: 0, offers: product.offers,
+    }).itemsPrice;
+    const addonsTotal = addons.reduce((sum, a) => sum + Number(a.price) * (addonQty[a.id] ?? 0), 0);
+
     // عند نفاد المتبقي (صفر أو سالب بسبب تأخّر إدخال دفعة) نعود إلى مجموع
     // الدفعات حتى لا يتعطّل اختيار الكمية على منتج ما زال يُباع فعلياً.
     const maxQty = availableStock > 0 ? availableStock : Number(product.stock);
@@ -76,7 +86,10 @@ export function QuickOrderForm({ product, availableStock }: QuickOrderFormProps)
 
     function onSubmit(data: z.infer<typeof insertOrderSchema>) {
         startTransition(async () => {
-            const res = await createQuickOrder(data, product.id);
+            const selection = Object.entries(addonQty)
+                .filter(([, qty]) => qty > 0)
+                .map(([addonId, qty]) => ({ addonId, qty }));
+            const res = await createQuickOrder(data, product.id, selection);
 
             if (!res.success) {
                 toast({
@@ -247,6 +260,18 @@ export function QuickOrderForm({ product, availableStock }: QuickOrderFormProps)
                             </FormItem>
                         )}
                     />
+
+                    {addons.length > 0 && (
+                        <>
+                            <AddonsPicker addons={addons} value={addonQty} onChange={setAddonQty} disabled={isPending} />
+                            <OrderSummary
+                                productLabel={`المنتج × ${quantity}`}
+                                productTotal={productTotal}
+                                addonsTotal={addonsTotal}
+                                shipping={Number(product.shippingPrice)}
+                            />
+                        </>
+                    )}
 
                     <Button
                         type="submit"
