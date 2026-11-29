@@ -655,3 +655,37 @@ model ImportCandidate {
   @@index([status])
   @@index([productId])
 }
+
+/// «الخزنة»: مفاتيح مغلَّفة فقط — مفتاح البيانات مشفّر بكلمة السر الرئيسية وبمفتاح
+/// الاسترداد في المتصفح. الخادم لا يستطيع فك أي شيء. انظر lib/vault-crypto.ts.
+model VaultConfig {
+  id            String   @id @default("default")
+  salt          String
+  iterations    Int
+  wrappedKeyPw  String
+  ivPw          String
+  wrappedKeyRec String
+  ivRec         String
+  createdAt     DateTime @default(now()) @db.Timestamp(6)
+  updatedAt     DateTime @updatedAt
+}
+
+/// عنصر في الخزنة — النص كله (الاسم، المستخدم، كلمة المرور، الملاحظات) مشفّر.
+model VaultEntry {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ciphertext String
+  iv         String
+  createdAt  DateTime @default(now()) @db.Timestamp(6)
+  updatedAt  DateTime @updatedAt
+}
+
+/// سجل أحداث الخزنة (فتح، إضافة، تعديل، حذف، تغيير كلمة السر) بلا أي محتوى.
+model VaultEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  action    String
+  entryId   String?  @db.Uuid
+  userId    String?  @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(6)
+
+  @@index([createdAt])
+}

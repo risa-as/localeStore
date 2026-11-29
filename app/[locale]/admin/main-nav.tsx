@@ -7,8 +7,7 @@ import { useTranslations } from "next-intl";
 import {
   BadgePercent, ChartColumn, ClipboardList, Inbox, Layers, LayoutDashboard,
   ListChecks, Megaphone, MessageSquareText, Package, ReceiptText, Settings,
-  Ship, Tags, TrendingUp, Truck, UsersRound,
-} from "lucide-react";
+  Ship, Tags, TrendingUp, Truck, UsersRound, KeyRound } from "lucide-react";
 
 const MainNav = ({
   className,
@@ -35,6 +34,7 @@ const MainNav = ({
     { title: t("shippingSettings"),href: "/admin/shipping-settings", icon: Truck,     hide: role !== "admin" },
     { title: t("dealSettings"),    href: "/admin/deal-settings",     icon: BadgePercent, hide: role !== "admin" },
     { title: t("siteSettings"),    href: "/admin/site-settings",     icon: Settings,  hide: role !== "admin" },
+    { title: "الخزنة",              href: "/admin/vault",             icon: KeyRound,  hide: role !== "admin" },
   ];
 
   const pathname = usePathname();

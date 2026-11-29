@@ -6,9 +6,13 @@ import Script from "next/script";
 
 export function FacebookPixelProvider() {
     const pathname = usePathname();
+    // لوحة الإدارة بلا بكسل: زيارات المشرفين تلوّث بيانات الإعلانات، والتتبّع التلقائي
+    // (نقرات الأزرار، المطابقة المتقدمة من حقول النماذج) لا يجوز قرب بيانات حساسة كالخزنة.
+    const isAdmin = /\/admin(\/|$)/.test(pathname ?? "");
 
     // تتبع التنقل بين الصفحات (PageView)
     useEffect(() => {
+        if (isAdmin) return;
         // لا تقم بإرسال PageView في صفحة شكرا (لأننا نرسل Purchase فقط حسب الطلب)
         if (pathname?.includes('/thank-you')) {
             return;
@@ -40,12 +44,12 @@ export function FacebookPixelProvider() {
         }, 300);
 
         return () => clearInterval(interval);
-    }, [pathname]);
+    }, [pathname, isAdmin]);
 
     const pixelId = process.env.NEXT_PUBLIC_FACEBOOK_PIXEL_ID;
 
     // حماية: إذا لم يوجد ID لا تقم بتحميل السكربت
-    if (!pixelId) {
+    if (!pixelId || isAdmin) {
         return null;
     }
 
