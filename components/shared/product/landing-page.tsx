@@ -15,6 +15,7 @@ import {
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { QuickOrderForm } from "./quick-order-form";
+import { ProductDescription } from "./product-description";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { useTranslations, useLocale } from "next-intl";
@@ -288,7 +289,7 @@ export default function LandingPage({
                   {Number(product.stock) > 0 && (
                     <span className="text-sm font-medium text-green-600 flex items-center gap-1">
                       <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                      Inside Stock
+                      {t("inStock")}
                     </span>
                   )}
                 </div>
@@ -327,9 +328,7 @@ export default function LandingPage({
                   </div>
                 )}
 
-                <p className="text-slate-600 text-lg leading-relaxed font-light">
-                  {product.description}
-                </p>
+                <ProductDescription text={product.description} />
               </div>
 
               {/* Order Form Card */}

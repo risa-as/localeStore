@@ -1,0 +1,55 @@
+/**
+ * يحوّل وصف المنتج (نص حر يكتبه المشرف بأسطر) إلى كتل عرض مرتّبة — بلا أي
+ * تغيير في طريقة الكتابة:
+ *
+ *  - سطر قصير ينتهي بـ «:» أو «؟» (مثل «📦 مميزات الأداة:») → عنوان قسم.
+ *  - سطر «عنوان قصير: شرح» داخل قسم → نقطة بعنوان عريض.
+ *  - سطر يبدأ بإيموجي (مثل «💰 السعر: ...») → سطر معلومة بأيقونته.
+ *  - غير ذلك → فقرة. أول فقرة تُعرض كمقدمة.
+ *
+ * وحدة خالصة بلا استيرادات — انظر description-format.test.ts.
+ */
+
+export type DescriptionBlock =
+  | { type: "heading"; emoji: string | null; text: string }
+  | { type: "point"; title: string; text: string }
+  | { type: "fact"; emoji: string; text: string }
+  | { type: "para"; text: string; lead: boolean };
+
+// إيموجي في بداية السطر (مع محدِّد الشكل ومُلصِق العرض الصفري).
+const LEADING_EMOJI = /^((?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:️|‍(?:\p{Extended_Pictographic}))*)\s*/u;
+
+function splitEmoji(line: string): { emoji: string | null; rest: string } {
+  const m = line.match(LEADING_EMOJI);
+  return m ? { emoji: m[1], rest: line.slice(m[0].length).trim() } : { emoji: null, rest: line };
+}
+
+const isHeading = (text: string) => text.length <= 60 && /[:：؟?]$/.test(text) && !/[:：]\s*\S/.test(text.slice(0, -1));
+
+export function formatDescription(raw: string | null | undefined): DescriptionBlock[] {
+  const lines = (raw ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean);
+  const blocks: DescriptionBlock[] = [];
+  let inSection = false;
+  let sawPara = false;
+
+  for (const line of lines) {
+    const { emoji, rest } = splitEmoji(line);
+    if (rest && isHeading(rest)) {
+      blocks.push({ type: "heading", emoji, text: rest.replace(/[:：]$/, "") });
+      inSection = true;
+      continue;
+    }
+    if (emoji && rest) {
+      blocks.push({ type: "fact", emoji, text: rest });
+      continue;
+    }
+    const point = inSection ? rest.match(/^([^:：]{2,40})[:：]\s+(.+)$/) : null;
+    if (point) {
+      blocks.push({ type: "point", title: point[1].trim(), text: point[2].trim() });
+      continue;
+    }
+    blocks.push({ type: "para", text: rest || line, lead: !sawPara && !inSection && blocks.length === 0 });
+    sawPara = true;
+  }
+  return blocks;
+}
