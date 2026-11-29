@@ -23,13 +23,25 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { updateOrder } from "@/lib/actions/order.actions";
+import { searchOrderProducts, updateOrder } from "@/lib/actions/order.actions";
 import { updateOrderSchema } from "@/lib/validators";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { computeOrderPricing } from "@/lib/pricing";
+import { formatCurrency } from "@/lib/utils";
 
 type Order = z.infer<typeof updateOrderSchema>;
+type CatalogProduct = Awaited<ReturnType<typeof searchOrderProducts>>[number];
+type DraftItem = {
+    productId: string;
+    name: string;
+    qty: number;
+    price: number;
+    offersSnapshot?: string | null;
+    lineTotal?: number | null;
+    selectedColor?: string | null;
+    catalog?: CatalogProduct;
+};
 
 export default function UpdateOrderForm({
     order,
@@ -39,42 +51,24 @@ export default function UpdateOrderForm({
     setOpen: (open: boolean) => void;
 }) {
     const t = useTranslations("Admin");
+    const tItems = useTranslations("Admin.Orders.EditItems");
     const tCheckout = useTranslations("Checkout");
     const { toast } = useToast();
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
-
-    // Per-item qty state — keyed by productId (OrderItem has no standalone id)
-    const [itemQtys, setItemQtys] = useState<Record<string, number>>(
-        Object.fromEntries(
-            (order.orderitems ?? []).map((item: any) => [item.productId, item.qty ?? 1])
-        )
-    );
-    // المنتجات التي أزالها المشرف — لا تُحذف فعلياً إلا عند الحفظ
-    const [removedIds, setRemovedIds] = useState<string[]>([]);
+    const [initialItems] = useState<DraftItem[]>(() => (order.orderitems ?? []).map((item: DraftItem) => ({
+        ...item, qty: item.qty ?? 1, price: Number(item.price),
+        lineTotal: item.lineTotal == null ? null : Number(item.lineTotal),
+    })));
+    const [items, setItems] = useState(initialItems);
     const [isPriceManual, setIsPriceManual] = useState(false);
-
-    const visibleItems = ((order.orderitems ?? []) as any[]).filter(
-        (item: any) => !removedIds.includes(item.productId)
+    const [showSearch, setShowSearch] = useState(false);
+    const [query, setQuery] = useState("");
+    const [results, setResults] = useState<CatalogProduct[] | null>(null);
+    const [isSearching, startSearch] = useTransition();
+    const subtotal = (lines: DraftItem[]) => lines.reduce(
+        (sum, item) => sum + (item.lineTotal ?? item.price * item.qty), 0,
     );
-
-    // مصدر واحد للسعر والكمية معاً، حتى لا يبقى أحدهما يحسب منتجاً محذوفاً
-    const deriveTotals = (qtys: Record<string, number>, removed: string[]) => {
-        const items = ((order.orderitems ?? []) as any[]).filter(
-            (item: any) => !removed.includes(item.productId)
-        );
-        if (!items.length) return { total: Number(order.totalPrice), qty: 0 };
-        return items.reduce(
-            (acc: { total: number; qty: number }, item: any) => {
-                const qty = qtys[item.productId] ?? item.qty ?? 1;
-                return {
-                    total: acc.total + computeOrderPricing({ quantity: qty, unitPrice: Number(item.price), shippingPrice: 0, offers: item.offersSnapshot }).itemsPrice,
-                    qty: acc.qty + qty,
-                };
-            },
-            { total: Number(form.getValues("shippingPrice") || 0), qty: 0 }
-        );
-    };
 
     const form = useForm<Order>({
         resolver: zodResolver(updateOrderSchema) as any,
@@ -94,38 +88,64 @@ export default function UpdateOrderForm({
         },
     });
 
-    const applyTotals = (qtys: Record<string, number>, removed: string[]) => {
-        const { total, qty } = deriveTotals(qtys, removed);
+    const changeItems = (next: DraftItem[]) => {
+        setItems(next);
         if (!isPriceManual) {
-            form.setValue("totalPrice", String(total));
+            const total = Number(order.totalPrice) + subtotal(next) - subtotal(initialItems);
+            form.setValue("totalPrice", Math.max(0, Math.round(total * 100) / 100).toFixed(2));
         }
-        form.setValue("quantity", qty);
+        form.setValue("quantity", next.reduce((sum, item) => sum + item.qty, 0));
     };
 
-    const handleQtyChange = (productId: string, val: number) => {
-        const newQtys = { ...itemQtys, [productId]: val };
-        setItemQtys(newQtys);
-        applyTotals(newQtys, removedIds);
+    const handleQtyChange = (item: DraftItem, qty: number) => {
+        const original = initialItems.find(initial => initial.productId === item.productId);
+        const lineTotal = original && original.qty === qty ? original.lineTotal : computeOrderPricing({
+            quantity: qty, unitPrice: item.price, shippingPrice: 0, offers: item.offersSnapshot,
+        }).itemsPrice;
+        changeItems(items.map(line => line.productId === item.productId ? { ...line, qty, lineTotal } : line));
     };
 
-    const handleRemoveItem = (productId: string) => {
-        // لا يمكن تفريغ الطلب من كل منتجاته
-        if (visibleItems.length <= 1) return;
-        const newRemoved = [...removedIds, productId];
-        setRemovedIds(newRemoved);
-        applyTotals(itemQtys, newRemoved);
+    const search = () => {
+        const name = query.trim();
+        if (!name || isSearching || isPending) return;
+        setResults(null);
+        startSearch(async () => {
+            try {
+                setResults(await searchOrderProducts(name));
+            } catch {
+                toast({ variant: "destructive", title: tItems("searchFailed") });
+            }
+        });
     };
+
+    const addProduct = (product: CatalogProduct) => {
+        if (items.some(item => item.productId === product.id)) return;
+        const original = initialItems.find(item => item.productId === product.id);
+        changeItems([...items, original ?? {
+            productId: product.id, name: product.name, qty: 1, price: product.price,
+            offersSnapshot: product.offers, lineTotal: product.price, catalog: product,
+            selectedColor: product.colors.length === 1 ? product.colors[0] : null,
+        }]);
+    };
+
+    const removedIds = initialItems.filter(item => !items.some(line => line.productId === item.productId))
+        .map(item => item.productId);
+    const missingColor = items.some(item => item.catalog?.colors.length && !item.selectedColor);
 
     const onSubmit = (values: Order) => {
+        if (isPending || missingColor) return;
         startTransition(async () => {
-            const orderItems = visibleItems.map((item: any) => ({
-                productId: item.productId,
-                qty: itemQtys[item.productId] ?? item.qty ?? 1,
-            }));
+            const orderItems = items.filter(item => !item.catalog &&
+                initialItems.find(initial => initial.productId === item.productId)?.qty !== item.qty)
+                .map(({ productId, qty }) => ({ productId, qty }));
+            const addedOrderItems = items.filter(item => item.catalog)
+                .map(({ productId, qty, selectedColor }) => ({ productId, qty, selectedColor }));
             const res = await updateOrder({
                 ...values,
                 orderItems,
+                addedOrderItems,
                 removedProductIds: removedIds,
+                recalculateTotal: !isPriceManual && (orderItems.length + addedOrderItems.length + removedIds.length > 0),
             });
 
             if (!res.success) {
@@ -196,22 +216,87 @@ export default function UpdateOrderForm({
                     )}
                 />
 
-                {/* Per-item quantity */}
-                {visibleItems.length > 0 && (
-                    <div className="space-y-2">
-                        <p className="text-sm font-medium">{t("quantity")}</p>
+                <section className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-medium">{tItems("title")}</h3>
+                        <Button type="button" variant="outline" size="sm" disabled={isPending}
+                            aria-expanded={showSearch} onClick={() => setShowSearch(!showSearch)}>
+                            <Plus className="size-4" /> {tItems("add")}
+                        </Button>
+                    </div>
+                    {showSearch && (
+                        <div className="space-y-2 rounded-[10px] border bg-muted/30 p-3">
+                            <div className="flex gap-2">
+                                <Input aria-label={tItems("searchPlaceholder")} placeholder={tItems("searchPlaceholder")}
+                                    value={query} maxLength={120} disabled={isSearching || isPending}
+                                    onChange={event => { setQuery(event.target.value); setResults(null); }}
+                                    onKeyDown={event => {
+                                        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                                            event.preventDefault();
+                                            search();
+                                        }
+                                    }} />
+                                <Button type="button" variant="outline" onClick={search}
+                                    disabled={!query.trim() || isSearching || isPending}>
+                                    {isSearching ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+                                    {tItems("search")}
+                                </Button>
+                            </div>
+                            {results?.length === 0 && <p role="status" className="text-sm text-muted-foreground">{tItems("noResults")}</p>}
+                            {!!results?.length && (
+                                <ul className="max-h-52 divide-y overflow-y-auto rounded-[10px] border bg-background">
+                                    {results.map(product => {
+                                        const added = items.some(item => item.productId === product.id);
+                                        return (
+                                            <li key={product.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                                                <div className="min-w-0">
+                                                    <p className="break-words text-sm font-medium">{product.name}</p>
+                                                    <p className="text-xs leading-5 text-muted-foreground">
+                                                        {formatCurrency(product.price)} · {tItems("available", { count: product.available })}
+                                                    </p>
+                                                </div>
+                                                <Button type="button" variant="outline" size="sm" disabled={added || isPending}
+                                                    onClick={() => addProduct(product)}>
+                                                    {tItems(added ? "added" : "choose")}
+                                                </Button>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            )}
+                        </div>
+                    )}
+                    {items.length > 0 && (
                         <div className="rounded-lg border divide-y">
-                            {visibleItems.map((item: any, idx: number) => (
-                                <div key={item.productId ?? idx} className="flex items-center justify-between px-3 py-2 gap-4">
-                                    <span className="text-sm flex-1 truncate">{item.name}</span>
+                            {items.map(item => (
+                                <div key={item.productId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="break-words text-sm">{item.name}</p>
+                                        {item.catalog && <p className="text-xs leading-5 text-muted-foreground">
+                                            {formatCurrency(item.lineTotal ?? item.price * item.qty)}
+                                        </p>}
+                                    </div>
+                                    {!!item.catalog?.colors.length && (
+                                        <Select value={item.selectedColor ?? ""} disabled={isPending}
+                                            onValueChange={selectedColor => setItems(lines => lines.map(line =>
+                                                line.productId === item.productId ? { ...line, selectedColor } : line))}>
+                                            <SelectTrigger className="w-32" aria-label={tItems("color")}>
+                                                <SelectValue placeholder={tItems("color")} />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {item.catalog.colors.map(color => <SelectItem key={color} value={color}>{color}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                    )}
                                     <Input
                                         type="number"
                                         min={1}
+                                        max={2147483647}
+                                        aria-label={t("quantity")}
+                                        disabled={isPending}
                                         className="w-20 text-center"
-                                        value={itemQtys[item.productId] ?? item.qty ?? 1}
-                                        onChange={(e) =>
-                                            handleQtyChange(item.productId, Math.max(1, parseInt(e.target.value) || 1))
-                                        }
+                                        value={item.qty}
+                                        onChange={e => handleQtyChange(item, Math.min(2147483647, Math.max(1, parseInt(e.target.value) || 1)))}
                                     />
                                     <Button
                                         type="button"
@@ -220,21 +305,17 @@ export default function UpdateOrderForm({
                                         className="h-8 w-8 shrink-0 text-destructive hover:text-destructive"
                                         title={t("delete")}
                                         aria-label={t("delete")}
-                                        disabled={visibleItems.length <= 1}
-                                        onClick={() => handleRemoveItem(item.productId)}
+                                        disabled={items.length <= 1 || isPending}
+                                        onClick={() => changeItems(items.filter(line => line.productId !== item.productId))}
                                     >
                                         <Trash2 className="h-4 w-4" />
                                     </Button>
                                 </div>
                             ))}
                         </div>
-                        {removedIds.length > 0 && (
-                            <p className="text-xs text-muted-foreground">
-                                سيتم حذف المنتجات المُزالة نهائياً عند الضغط على «{t("Orders.update")}»
-                            </p>
-                        )}
-                    </div>
-                )}
+                    )}
+                    {missingColor && <p className="text-xs text-amber-700 dark:text-amber-400">{tItems("colorRequired")}</p>}
+                </section>
 
                 <FormField
                     control={form.control}
@@ -343,7 +424,7 @@ export default function UpdateOrderForm({
                 />
 
                 <div className="flex justify-end pt-4">
-                    <Button type="submit" disabled={isPending}>
+                    <Button type="submit" disabled={isPending || missingColor}>
                         {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         {t("Orders.update")}
                     </Button>

@@ -216,6 +216,19 @@
     "products": "المنتجات",
     "orders": "الطلبات",
     "Orders": {
+      "EditItems": {
+        "title": "منتجات الطلب",
+        "add": "إضافة منتج",
+        "choose": "إضافة",
+        "added": "مضاف",
+        "search": "بحث",
+        "searchPlaceholder": "ابحث باسم المنتج",
+        "noResults": "لا توجد منتجات مطابقة.",
+        "searchFailed": "تعذّر البحث عن المنتجات. حاول مرة أخرى.",
+        "available": "المتاح: {count, number}",
+        "color": "اختر اللون",
+        "colorRequired": "اختر اللون لكل منتج مضاف يتوفّر بعدة ألوان."
+      },
       "selectStatus": "اختر الحالة",
       "Status": {
         "home": "الرئيسية",

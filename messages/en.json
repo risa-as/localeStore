@@ -216,6 +216,19 @@
     "products": "Products",
     "orders": "Orders",
     "Orders": {
+      "EditItems": {
+        "title": "Order products",
+        "add": "Add product",
+        "choose": "Add",
+        "added": "Added",
+        "search": "Search",
+        "searchPlaceholder": "Search by product name",
+        "noResults": "No matching products.",
+        "searchFailed": "Could not search for products. Try again.",
+        "available": "Available: {count, number}",
+        "color": "Choose color",
+        "colorRequired": "Choose a color for each new product with multiple colors."
+      },
       "selectStatus": "Select Status",
       "Status": {
         "home": "Home",

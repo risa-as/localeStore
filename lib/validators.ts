@@ -151,6 +151,12 @@ export const updateOrderSchema = insertOrderSchema.extend({
   orderItems: z
     .array(z.object({ productId: z.string(), qty: z.number().int().positive() }))
     .optional(),
+  addedOrderItems: z.array(z.object({
+    productId: z.string().uuid().transform(id => id.toLowerCase()),
+    qty: z.number().int().positive().max(2147483647),
+    selectedColor: z.string().nullable().optional(),
+  })).optional(),
+  recalculateTotal: z.boolean().optional(),
   removedProductIds: z.array(z.string()).optional(),
 });
 

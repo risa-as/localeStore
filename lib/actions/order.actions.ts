@@ -7,7 +7,8 @@ import { reallocateDispatchedOrder, setOrderStatus, transitionOrder } from "@/li
 import { after } from "next/server";
 import { processReturnOutbox } from "@/lib/orders/message-outbox";
 import { getExpenseStatsForPeriod } from "./expense.actions";
-import { getAvailableStock } from "@/lib/inventory";
+import { getAvailableStock, getAvailableStocks } from "@/lib/inventory";
+import { EXCLUDE_INTERNAL_PRODUCTS } from "@/lib/constants/internal-products";
 import { cookies, headers } from "next/headers";
 import { assertOrderAccess, grantOrderAccess, hasOrderAccess } from "@/lib/orders/access";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
@@ -863,6 +864,21 @@ export async function deleteOrder(id: string) {
   }
 }
 
+export async function searchOrderProducts(query: string) {
+  await requireStaff();
+  const name = z.string().trim().min(1).max(120).parse(query);
+  const products = await prisma.product.findMany({
+    where: { ...EXCLUDE_INTERNAL_PRODUCTS, name: { contains: name, mode: "insensitive" } },
+    select: { id: true, name: true, stock: true, price: true, offers: true, colors: true },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    take: 20,
+  });
+  const available = await getAvailableStocks(products);
+  return products.map(({ id, name, price, offers, colors }) => ({
+    id, name, price: Number(price), offers, colors, available: available.get(id) ?? 0,
+  }));
+}
+
 // Update Order
 export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
   await requireStaff();
@@ -874,8 +890,6 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
     const existingOrder = await prisma.order.findUnique({
       where: { id: order.id },
       select: {
-        status: true,
-        deliveryTrackingId: true,
         fullName: true,
         phoneNumber: true,
         governorate: true,
@@ -890,34 +904,56 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
     });
 
     const removedIds = order.removedProductIds ?? [];
-
-    // طلب بلا منتجات يكسر التوصيل وحساب الأرباح — ارفضه قبل أي تعديل
-    if (removedIds.length > 0) {
-      const remaining = await prisma.orderItem.count({
-        where: { orderId: order.id, productId: { notIn: removedIds } },
-      });
-      if (remaining === 0) {
-        return {
-          success: false,
-          message: "لا يمكن حذف كل المنتجات من الطلب",
-        };
-      }
-    }
+    const additions = order.addedOrderItems ?? [];
 
     // بيانات العناصر بعد التعديل — تُستخدم لاحقاً في إرسال التوصيل والواتساب
     let freshItems: { name: string; selectedColor: string | null; qty: number }[] =
       existingOrder?.orderitems?.map((i) => ({ ...i, qty: 0 })) ?? [];
     let freshQuantity = existingOrder?.quantity ?? 0;
+    let freshTotalPrice = Number(order.totalPrice);
     let changedShippedOrder = false;
+    let enteringPending = false;
 
     await prisma.$transaction(async (tx) => {
-      // احذف العناصر التي أزالها المشرف أولاً، حتى لا يُحدَّث عنصر محذوف
       await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${order.id}::uuid FOR UPDATE`;
       const locked = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { orderitems: true } });
+      const existingItems = new Map(locked.orderitems.map(item => [item.productId, item]));
+      const addedIds = new Set(additions.map(item => item.productId));
+      if (addedIds.size !== additions.length || [...addedIds].some(id => existingItems.has(id) || removedIds.includes(id))) {
+        throw new Error("أحد المنتجات مضاف إلى الطلب بالفعل. أعد فتح الطلب لتعديل كميته.");
+      }
+      if (addedIds.size) {
+        // Lock in product order before inserting items or reallocating dispatch stock.
+        const ids = [...new Set([...existingItems.keys(), ...addedIds])];
+        await tx.$queryRaw`SELECT id FROM "Product"
+          WHERE id IN (${Prisma.join(ids.map(id => Prisma.sql`${id}::uuid`))})
+          ORDER BY id FOR UPDATE`;
+        const products = await tx.product.findMany({
+          where: { ...EXCLUDE_INTERNAL_PRODUCTS, id: { in: [...addedIds] } },
+          select: { id: true, name: true, slug: true, images: true, price: true, costPrice: true,
+            shippingPrice: true, offers: true, colors: true },
+        });
+        const byId = new Map(products.map(product => [product.id, product]));
+        const newItems = additions.map(({ productId, qty, selectedColor }) => {
+          const product = byId.get(productId);
+          if (!product) throw new Error("أحد المنتجات المختارة لم يعد متاحاً.");
+          if (product.colors.length && (!selectedColor || !product.colors.includes(selectedColor))) {
+            throw new Error(`اختر لوناً متاحاً للمنتج «${product.name}».`);
+          }
+          return {
+            orderId: order.id, productId, qty, name: product.name, slug: product.slug,
+            image: product.images[0] || "/placeholder.jpg",
+            price: product.price, costPrice: product.costPrice, shippingPrice: product.shippingPrice,
+            selectedColor: product.colors.length ? selectedColor : null, offersSnapshot: product.offers,
+            lineTotal: computeOrderPricing({ quantity: qty, unitPrice: Number(product.price), shippingPrice: 0, offers: product.offers }).itemsPrice,
+          };
+        });
+        await tx.orderItem.createMany({ data: newItems });
+      }
       // Orders already with the courier can still be edited (a customer drops a
       // product, a quantity or price changes); their stock allocation is redone below.
-      const itemsChanged = removedIds.length > 0 || !!order.orderItems?.some(item =>
-        !removedIds.includes(item.productId) && locked.orderitems.find(i => i.productId === item.productId)?.qty !== item.qty);
+      const itemsChanged = additions.length > 0 || removedIds.length > 0 || !!order.orderItems?.some(item =>
+        !removedIds.includes(item.productId) && existingItems.get(item.productId)?.qty !== item.qty);
       if (removedIds.length > 0) {
         await tx.orderItem.deleteMany({
           where: { orderId: order.id, productId: { in: removedIds } },
@@ -928,7 +964,9 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
       if (order.orderItems && order.orderItems.length > 0) {
         for (const item of order.orderItems) {
           if (removedIds.includes(item.productId)) continue;
-          if (locked.orderitems.find(existing => existing.productId === item.productId)?.qty === item.qty) continue;
+          const existing = existingItems.get(item.productId);
+          if (!existing) throw new Error("تغيّرت أصناف الطلب. أعد فتحه قبل حفظ التعديل.");
+          if (existing.qty === item.qty) continue;
           await tx.orderItem.update({
             where: {
               orderId_productId: {
@@ -936,7 +974,7 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
                 productId: item.productId,
               },
             },
-            data: { qty: item.qty, lineTotal: computeOrderPricing({ quantity: item.qty, unitPrice: Number(locked.orderitems.find(i => i.productId === item.productId)!.price), shippingPrice: 0, offers: locked.orderitems.find(i => i.productId === item.productId)!.offersSnapshot }).itemsPrice },
+            data: { qty: item.qty, lineTotal: computeOrderPricing({ quantity: item.qty, unitPrice: Number(existing.price), shippingPrice: 0, offers: existing.offersSnapshot }).itemsPrice },
           });
         }
       }
@@ -951,11 +989,18 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
         throw new Error("لا يمكن حذف كل المنتجات من الطلب");
       }
 
+      const newQuantity = updatedItems.reduce((sum, i) => sum + i.qty, 0);
+      if (newQuantity > 2147483647) throw new Error("إجمالي الكمية أكبر من الحد المسموح.");
+      const subtotal = (items: typeof updatedItems) =>
+        items.reduce((sum, item) => sum + Number(item.lineTotal ?? Number(item.price) * item.qty), 0);
+      const gross = subtotal(updatedItems) + Number(order.shippingPrice);
+      if (order.recalculateTotal) {
+        const discount = subtotal(locked.orderitems) + Number(locked.shippingPrice) - Number(locked.totalPrice);
+        freshTotalPrice = Math.max(0, Math.round((gross - discount) * 100) / 100);
+      }
       if (itemsChanged) await reallocateDispatchedOrder(tx, order.id);
       changedShippedOrder = !!locked.deliveryTrackingId && locked.status !== "home" &&
-        (itemsChanged || Number(locked.totalPrice) !== Number(order.totalPrice));
-
-      const newQuantity = updatedItems.reduce((sum, i) => sum + i.qty, 0);
+        (itemsChanged || Number(locked.totalPrice) !== freshTotalPrice);
       freshItems = updatedItems.map((i) => ({
         name: i.name,
         selectedColor: i.selectedColor,
@@ -963,8 +1008,7 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
       }));
       freshQuantity = newQuantity;
 
-      const enteringPending =
-        order.status === "pending" && existingOrder?.status !== "pending";
+      enteringPending = order.status === "pending" && locked.status !== "pending";
 
       await tx.order.update({
         where: { id: order.id },
@@ -974,8 +1018,8 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
           governorate: order.governorate,
           address: order.address,
           quantity: newQuantity,
-          totalPrice: order.totalPrice,
-          manualDiscount: updatedItems.reduce((sum, item) => sum + Number(item.lineTotal ?? Number(item.price) * item.qty), 0) + Number(order.shippingPrice) - Number(order.totalPrice),
+          totalPrice: freshTotalPrice,
+          manualDiscount: gross - freshTotalPrice,
           shippingPrice: order.shippingPrice,
           notes: order.notes,
           actualShippingCost: order.actualShippingCost,
@@ -989,10 +1033,10 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
         },
       });
       await transitionOrder(tx, order.id, order.status, "admin-edit");
-    });
+    }, { timeout: 15000 });
 
     // ── إرسال تلقائي لشركة التوصيل عند الانتقال إلى "pending" ──
-    if (order.status === "pending" && existingOrder?.status !== "pending") {
+    if (enteringPending) {
       const input = buildDeliveryInput({
         id: order.id,
         fullName: order.fullName ?? existingOrder?.fullName,
@@ -1000,7 +1044,7 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
         governorate: order.governorate ?? existingOrder?.governorate,
         address: order.address ?? existingOrder?.address,
         quantity: freshQuantity,
-        totalPrice: order.totalPrice ?? existingOrder?.totalPrice,
+        totalPrice: freshTotalPrice,
         notes: order.notes ?? existingOrder?.notes,
         orderitems: freshItems,
       });
