@@ -785,7 +785,7 @@ export async function getAllOrdersForExport({
     },
     orderBy: { createdAt: "desc" },
     include: {
-      orderitems: true,
+      orderitems: { include: { addons: true } },
     },
   });
 

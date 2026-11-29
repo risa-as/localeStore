@@ -93,7 +93,11 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
         notes = appendNote(notes, duplicateNote(item.name, item.qty));
         return false;
       });
-      kind = additions.length ? "merged" : "duplicate";
+      // منتج مكرر لكن مع إضافات جديدة: تُلحق الإضافات ببند المنتج الموجود بدل أن تضيع.
+      const addonOnly = requestedItems.filter(item => !additions.includes(item) && (addonsByProduct.get(item.productId)?.length ?? 0) > 0);
+      await createAddons(recent.id, addonOnly.map(item => item.productId));
+      for (const item of addonOnly) notes = appendNote(notes, `أُضيفت إضافات لـ«${item.name}» في طلب لاحق`);
+      kind = additions.length || addonOnly.length ? "merged" : "duplicate";
       if (shipping.kind === "keep") notes = appendNote(notes, differentAddressNote(shipping.incoming));
       if (additions.length) await tx.orderItem.createMany({ data: additions.map(item => ({ ...item, orderId: recent.id })) });
       await createAddons(recent.id, additions.map(item => item.productId));

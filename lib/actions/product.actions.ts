@@ -228,6 +228,8 @@ export async function updateProduct(data: z.infer<typeof updateProductSchema>) {
   await requireStaff();
   try {
     const product = updateProductSchema.parse(data);
+    // مزامنة الإضافات فقط إن أرسلها المستدعي — غيابها لا يعني «احذف كل الإضافات».
+    const syncAddons = Array.isArray((data as { addons?: unknown }).addons);
     const productExists = await prisma.product.findFirst({
       where: { id: product.id },
     });
@@ -248,7 +250,7 @@ export async function updateProduct(data: z.infer<typeof updateProductSchema>) {
         where: { id: product.id },
         data: productWithoutStock,
       });
-      await syncProductAddons(tx, product.id, addons);
+      if (syncAddons) await syncProductAddons(tx, product.id, addons);
     });
 
     revalidatePath("/admin/products");

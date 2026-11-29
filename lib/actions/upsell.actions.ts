@@ -8,9 +8,11 @@ import { recordOrderEvent } from "@/lib/orders/telemetry";
 import { MAX_RELATED_PRODUCTS } from "@/lib/constants";
 
 export async function getOrderReceipt(orderId: string) {
-  const order = await prisma.order.findUniqueOrThrow({ where: { id: z.string().uuid().parse(orderId) }, include: { orderitems: true } });
+  const order = await prisma.order.findUniqueOrThrow({ where: { id: z.string().uuid().parse(orderId) }, include: { orderitems: { include: { addons: true } } } });
   await assertOrderAccess(order);
-  return { orderNo: order.id.slice(0, 8).toUpperCase(), status: order.status, totalPrice: Number(order.totalPrice) * 1000, shippingPrice: Number(order.shippingPrice) * 1000, items: order.orderitems.map(item => ({ name: item.name, qty: item.qty })) };
+  // الإضافات تظهر كسطور مستقلة حتى يطابق مجموع السطور الإجمالي.
+  return { orderNo: order.id.slice(0, 8).toUpperCase(), status: order.status, totalPrice: Number(order.totalPrice) * 1000, shippingPrice: Number(order.shippingPrice) * 1000,
+    items: order.orderitems.flatMap(item => [{ name: item.name, qty: item.qty }, ...item.addons.map(a => ({ name: `+ ${a.name}`, qty: a.qty }))]) };
 }
 
 export async function getOrderSuggestions(orderId: string) {

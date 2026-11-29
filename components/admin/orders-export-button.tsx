@@ -32,7 +32,7 @@ export default function OrdersExportButton({
                 "رقم الهاتف الثانوي": order.phoneNumber,
                 "المحافظة": tGov(order.governorate as any),
                 "المنطقة": order.address,
-                "نوع البضاعه": order.orderitems.map((item: any) => `${item.name}`).join(", "),
+                "نوع البضاعه": order.orderitems.map((item: any) => [item.name, ...(item.addons ?? []).map((a: any) => `+ ${a.name} ×${a.qty}`)].join(" ")).join(", "),
                 "عدد القطع": order.orderitems[0]?.qty,
                 "السعر مع التوصيل": order.totalPrice * 1000,
                 "حجم الطلب": "عادي",
