@@ -5,7 +5,7 @@ import { useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import Link from "next/link";
-import { ClipboardCheck, ExternalLink, Loader2, MapPin, Minus, Package, Plus, Search, ShoppingBasket, Trash2, TriangleAlert } from "lucide-react";
+import { ClipboardCheck, ExternalLink, Loader2, MapPin, Minus, Package, Plus, Search, ShoppingBasket, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
@@ -319,7 +319,10 @@ function DraftProductRow({ line, pending, onChange, onRemove }: {
   </li>;
 }
 
-/** إضافات المنتج داخل سطره: اسم الإضافة وسعرها والمتبقي، وعداد − / + لكل إضافة. */
+/**
+ * إضافات المنتج داخل سطره — صفوف بنفس أعمدة جدول المنتجات: الاسم والتفاصيل تحت
+ * «المنتج»، عداد مثل عداد الكمية تحت «الكمية»، ومبلغ الإضافة تحت «المبلغ».
+ */
 function AddonPicker({ addons, value, pending, onChange }: {
   addons: NonNullable<InboxProduct["addons"]>; value: Record<string, number>; pending: boolean;
   onChange: (next: Record<string, number>) => void;
@@ -329,25 +332,45 @@ function AddonPicker({ addons, value, pending, onChange }: {
     if (qty <= 0) delete next[id]; else next[id] = Math.min(99, qty);
     onChange(next);
   };
-  return <div className="col-span-full space-y-1.5 rounded-[10px] border border-dashed bg-muted/30 p-2">
-    <p className="text-xs font-medium text-muted-foreground">الإضافات</p>
-    <ul className="flex flex-wrap gap-1.5">
+  const chosen = addons.filter(addon => (value[addon.id] ?? 0) > 0).length;
+  return <div className="col-span-full -mx-2.5 -mb-2.5 mt-0.5 border-t border-dashed bg-muted/25">
+    <p className="flex items-center gap-1.5 px-2.5 pt-2 text-xs font-medium text-muted-foreground">
+      <Sparkles aria-hidden="true" className="size-3.5 text-amber-500" />إضافات المنتج
+      {chosen > 0 && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">{chosen} مختارة</span>}
+    </p>
+    <ul className="pb-1.5">
       {addons.map(addon => {
         const qty = value[addon.id] ?? 0;
         const soldOut = addon.remaining <= 0;
-        return <li key={addon.id} className={`flex items-center gap-1.5 rounded-[10px] border px-2 py-1 text-xs ${qty ? "border-emerald-500/50 bg-emerald-500/10" : "bg-background"}`}>
-          <span className="font-medium">{addon.name}</span>
-          <bdi className="tabular-nums text-muted-foreground">+{money(addon.price)}</bdi>
-          {soldOut
-            ? <span className="rounded-full bg-red-500/10 px-1.5 text-[10px] font-semibold text-red-700 dark:text-red-400" title="الطلب يُقبل رغم النفاد — جهّزها قبل التوصيل">نفدت</span>
-            : <span className="text-[10px] text-muted-foreground">متبقي {addon.remaining}</span>}
-          <span className="ms-1 inline-flex items-center overflow-hidden rounded-md border">
-            <button type="button" disabled={pending || qty <= 0} className="grid size-6 place-items-center hover:bg-muted disabled:opacity-40"
-              aria-label={"تقليل " + addon.name} onClick={() => set(addon.id, qty - 1)}><Minus className="size-3" /></button>
-            <span className="min-w-5 text-center tabular-nums">{qty}</span>
-            <button type="button" disabled={pending || qty >= 99} className="grid size-6 place-items-center hover:bg-muted disabled:opacity-40"
-              aria-label={"زيادة " + addon.name} onClick={() => set(addon.id, qty + 1)}><Plus className="size-3" /></button>
-          </span>
+        return <li key={addon.id}
+          className={`grid grid-cols-[minmax(0,1fr)_5.5rem_4.5rem] items-center gap-2 px-2.5 py-1.5 transition-colors ${productColumns} ${qty ? "bg-emerald-500/[0.07]" : ""}`}>
+          <div className="flex min-w-0 items-center gap-2">
+            <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-full border ${qty ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-background text-muted-foreground"}`}>
+              <Plus className="size-3" />
+            </span>
+            <div className="min-w-0">
+              <p className="break-words text-sm leading-snug lg:truncate" title={addon.name}>{addon.name}</p>
+              <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                <bdi className="tabular-nums">{money(addon.price)}</bdi><span>للقطعة</span>
+                <span aria-hidden="true">·</span>
+                {soldOut
+                  ? <span className="font-semibold text-red-700 dark:text-red-400" title="الطلب يُقبل رغم النفاد — جهّزها قبل التوصيل">نفدت</span>
+                  : <span>متبقي <bdi className="tabular-nums">{addon.remaining.toLocaleString("ar-IQ")}</bdi></span>}
+              </p>
+            </div>
+          </div>
+          <div className="grid h-8 grid-cols-[1.625rem_minmax(0,1fr)_1.625rem] overflow-hidden rounded-[10px] border bg-background">
+            <button type="button" disabled={pending || qty >= 99} className="grid place-items-center hover:bg-muted disabled:opacity-40"
+              aria-label={"زيادة " + addon.name} onClick={() => set(addon.id, qty + 1)}><Plus className="size-3.5" /></button>
+            <span className={`grid place-items-center border-x text-xs tabular-nums ${qty ? "font-semibold" : "text-muted-foreground"}`}>{qty}</span>
+            <button type="button" disabled={pending || qty <= 0} className="grid place-items-center hover:bg-muted disabled:opacity-40"
+              aria-label={"تقليل " + addon.name} onClick={() => set(addon.id, qty - 1)}><Minus className="size-3.5" /></button>
+          </div>
+          <span aria-hidden="true" className="hidden lg:block" />
+          <bdi className={`text-end text-xs tabular-nums lg:text-center ${qty ? "font-semibold" : "text-muted-foreground"}`}>
+            {qty ? money(addon.price * qty) : "—"}
+          </bdi>
+          <span aria-hidden="true" className="hidden lg:block" />
         </li>;
       })}
     </ul>
