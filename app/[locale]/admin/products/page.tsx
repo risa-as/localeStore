@@ -15,6 +15,27 @@ import { requireAdmin } from "@/lib/auth-guard";
 import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/db/prisma";
 import type { Product } from "@/types";
+import { getAddonRemaining } from "@/lib/addons";
+
+/** كل الإضافات مع المتبقي، مجمّعة حسب المنتج — غير حاجز (قاعدة بلا جداول الإضافات). */
+async function loadAddonStock() {
+  try {
+    const addons = await prisma.productAddon.findMany({
+      select: { id: true, productId: true, name: true, stock: true, isActive: true },
+      orderBy: { sortOrder: "asc" },
+    });
+    const remaining = await getAddonRemaining(addons);
+    const byProduct = new Map<string, { id: string; name: string; remaining: number; isActive: boolean }[]>();
+    for (const a of addons) {
+      const list = byProduct.get(a.productId) ?? [];
+      list.push({ id: a.id, name: a.name, remaining: remaining.get(a.id) ?? a.stock, isActive: a.isActive });
+      byProduct.set(a.productId, list);
+    }
+    return byProduct;
+  } catch {
+    return new Map<string, { id: string; name: string; remaining: number; isActive: boolean }[]>();
+  }
+}
 
 const numberLabel = (value: number) => value.toLocaleString("ar-IQ");
 
@@ -46,13 +67,18 @@ const AdminProductsPage = async (props: {
   const page = Math.max(1, Math.trunc(Number(searchParams.page) || 1));
   const searchText = searchParams.query || "";
   const category = searchParams.category || "";
-  const [products, soldMap, allProductsForValue, t, locale] = await Promise.all([
+  const [products, soldMap, allProductsForValue, t, locale, addonStock] = await Promise.all([
     getAllProducts({ query: searchText, page, category }),
     getSoldQuantities(),
-    prisma.product.findMany({ select: { id: true, stock: true, costPrice: true } }),
+    prisma.product.findMany({ select: { id: true, name: true, stock: true, costPrice: true } }),
     getTranslations("Admin"),
     getLocale(),
+    loadAddonStock(),
   ]);
+  // الإضافات النافدة في كل المتجر (المفعّلة فقط) — للتنبيه أعلى الجدول.
+  const soldOutAddons = [...addonStock.entries()].flatMap(([productId, list]) =>
+    list.filter((a) => a.isActive && a.remaining <= 0).map((a) => ({ ...a, productId })),
+  );
   const visibleProducts = products.data as Product[];
   // Same warehouse balance as each row. Home reservations remain physically on the shelf.
   // Sum positive balances individually so an inventory deficit cannot hide other stock.
@@ -103,6 +129,21 @@ const AdminProductsPage = async (props: {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           يوجد {numberLabel(inventory.deficits)} منتج برصيد سالب يحتاج مراجعة الجرد. يظهر العجز في عمود «المتبقي» ولا يُخصم من قطع المنتجات الأخرى في الملخص.
         </p>}
+        {soldOutAddons.length > 0 && <div role="status" className="flex items-start gap-2 rounded-[10px] border border-red-500/25 bg-red-500/5 px-3 py-2.5 text-xs leading-5 text-red-800 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            <b>{soldOutAddons.length === 1 ? "إضافة نافدة" : `${numberLabel(soldOutAddons.length)} إضافات نافدة`}</b> — الطلبات تُقبل رغم النفاد، جهّزها أو حدّث مخزونها من تعديل المنتج:{" "}
+            {soldOutAddons.map((a, i) => (
+              <span key={a.id}>
+                {i > 0 && "، "}
+                <Link href={`${baseHref}/${a.productId}`} className="font-semibold underline underline-offset-2">
+                  {a.name}
+                </Link>{" "}
+                ({allProductsForValue.find((p) => p.id === a.productId)?.name ?? "منتج"})
+              </span>
+            ))}
+          </span>
+        </div>}
       </section>
 
       <section aria-label="قائمة المنتجات" className="min-w-0 overflow-clip rounded-[10px] border bg-card shadow-sm">
@@ -169,6 +210,30 @@ const AdminProductsPage = async (props: {
                     <TableCell className="max-w-[250px]">
                       <Link href={`${baseHref}/${product.id}`} className="block font-semibold leading-6 text-foreground transition hover:text-primary/70 hover:underline">{product.name}</Link>
                       {product.categories?.length > 0 && <span className="mt-1 block text-xs leading-5 text-muted-foreground">{product.categories.join(" · ")}</span>}
+                      {(addonStock.get(product.id)?.length ?? 0) > 0 && (() => {
+                        const list = addonStock.get(product.id)!;
+                        const out = list.filter((a) => a.isActive && a.remaining <= 0);
+                        return (
+                          <span className="mt-1.5 block space-y-1">
+                            {out.length > 0 && (
+                              <span className="flex w-fit items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:bg-red-950/50 dark:text-red-400">
+                                <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                                {out.length === 1 ? "إضافة نافدة" : `${numberLabel(out.length)} إضافات نافدة`}
+                              </span>
+                            )}
+                            <span className="block text-[11px] leading-5 text-muted-foreground">
+                              {list.map((a, i) => (
+                                <span key={a.id} className={a.isActive ? "" : "opacity-50"} title={a.isActive ? undefined : "مخفية عن الزبون"}>
+                                  {i > 0 && " · "}+ {a.name}:{" "}
+                                  <b className={a.remaining <= 0 ? "text-red-700 dark:text-red-400" : a.remaining <= 5 ? "text-amber-700 dark:text-amber-400" : "text-foreground"}>
+                                    {a.remaining <= 0 ? (a.remaining < 0 ? `نفدت (${numberLabel(a.remaining)})` : "نفدت") : numberLabel(a.remaining)}
+                                  </b>
+                                </span>
+                              ))}
+                            </span>
+                          </span>
+                        );
+                      })()}
                     </TableCell>
                     <TableCell className="whitespace-nowrap font-semibold tabular-nums"><bdi>{formatCurrency(product.price)}</bdi></TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground"><bdi>{formatCurrency(product.costPrice)}</bdi></TableCell>
