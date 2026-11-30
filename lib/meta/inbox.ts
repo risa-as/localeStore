@@ -372,6 +372,29 @@ async function sendInboxContent(ctx: InboxContext, handle: string, message: Reco
 }
 
 const POSTS_PAGE = 30;
+
+/**
+ * يقرأ عدة كائنات من Graph واحداً واحداً (بحد أقصى `limit` طلبات متزامنة).
+ * معامل `ids` لقراءتها دفعة واحدة أُلغي في Graph v26 («The ids query parameter is
+ * deprecated»)، كما أن فشل معرّف واحد فيه كان يُسقط الدفعة كلها. هنا فشل كائن
+ * (منشور محذوف مثلاً) يُتجاهل وحده.
+ */
+async function graphGetEach<T>(ids: string[], token: string, fields: string, limit = 8): Promise<Map<string, T>> {
+  const out = new Map<string, T>();
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      try {
+        out.set(id, await graphGet<T>(path(id), token, { fields }));
+      } catch {
+        // كائن غير متاح — يُتخطّى
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, ids.length) }, worker));
+  return out;
+}
 const MAX_SCANNED_POSTS = 500;
 const scanCache = new Map<string, { at: number; posts: { id: string; updated: number }[] }>();
 
@@ -423,14 +446,11 @@ async function listFacebookPostsByActivity(ctx: InboxContext, after?: string, ad
       } while (cursor && found.length < MAX_SCANNED_POSTS);
       return found;
     };
-    // Ad posts: fetch their activity time 50 at a time (the `ids` limit).
+    // Ad posts: fetch each one's activity time (unreadable ones are skipped).
     const scanAds = async () => {
       const ids = adPostIds.filter(id => id.startsWith(`${ctx.pageId}_`)).slice(0, MAX_SCANNED_POSTS);
-      const chunks = Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => ids.slice(i * 50, i * 50 + 50));
-      const pages = await Promise.allSettled(chunks.map(chunk => graphGet<Record<string, { id: string; updated_time?: string; created_time?: string }>>(
-        "", ctx.token, { ids: chunk.join(","), fields: "id,updated_time,created_time" })));
-      return pages.flatMap(page => page.status === "fulfilled" ? Object.values(page.value) : [])
-        .map(post => ({ id: post.id, updated: stamp(post) }));
+      const found = await graphGetEach<{ id: string; updated_time?: string; created_time?: string }>(ids, ctx.token, "id,updated_time,created_time");
+      return [...found.values()].map(post => ({ id: post.id, updated: stamp(post) }));
     };
     const [published, ads] = await Promise.all([scanPublished(), scanAds()]);
     posts = [...new Map([...ads, ...published].map(post => [post.id, post])).values()].sort((a, b) => b.updated - a.updated);
@@ -440,9 +460,9 @@ async function listFacebookPostsByActivity(ctx: InboxContext, after?: string, ad
   if (!slice.length) return { items: [], after: null };
   type Detail = { id: string; message?: string; created_time?: string; permalink_url?: string;
     comments?: { data?: (Comment & { from?: Person })[]; summary?: { total_count?: number } } };
-  const details = await graphGet<Record<string, Detail>>("", ctx.token, { ids: slice.map(post => post.id).join(","),
+  const details = Object.fromEntries(await graphGetEach<Detail>(slice.map(post => post.id), ctx.token,
     // `stream` includes replies, so a Page reply under a comment counts as answered.
-    fields: "id,message,created_time,permalink_url,comments.filter(stream).order(reverse_chronological).limit(1).summary(true){id,message,from,created_time}" });
+    "id,message,created_time,permalink_url,comments.filter(stream).order(reverse_chronological).limit(1).summary(true){id,message,from,created_time}"));
   const items = slice.flatMap(({ id, updated }) => {
     const post = details[id];
     const latest = post?.comments?.data?.[0];
