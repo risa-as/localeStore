@@ -13,7 +13,8 @@ import { applyInboxReceipts, saveInboxRead, saveInboxReply, hasInboxReplyForOrig
 import { EXCLUDE_INTERNAL_PRODUCTS } from "@/lib/constants/internal-products";
 import { getAvailableStocks } from "@/lib/inventory";
 import { SERVER_URL } from "@/lib/constants";
-import type { InboxProduct } from "@/lib/meta/inbox-tools";
+import type { InboxProduct, InboxProductAddon } from "@/lib/meta/inbox-tools";
+import { getAddonRemaining } from "@/lib/addons";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { insertOrderSchema } from "@/lib/validators";
@@ -62,6 +63,26 @@ export async function getSocialInboxOrigin(input: { pageId: string; platform: So
   });
 }
 
+/** إضافات المنتجات المفعّلة مع المتبقي — غير حاجزة (قاعدة بلا جداول الإضافات = بلا إضافات). */
+async function inboxAddons(productIds: string[]): Promise<Map<string, InboxProductAddon[]>> {
+  const out = new Map<string, InboxProductAddon[]>();
+  if (!productIds.length) return out;
+  try {
+    const addons = await prisma.productAddon.findMany({
+      where: { productId: { in: productIds }, isActive: true },
+      orderBy: { sortOrder: "asc" },
+      select: { id: true, productId: true, name: true, price: true, stock: true },
+    });
+    const remaining = await getAddonRemaining(addons);
+    for (const a of addons) {
+      const list = out.get(a.productId) ?? [];
+      list.push({ id: a.id, name: a.name, price: Number(a.price), remaining: remaining.get(a.id) ?? a.stock });
+      out.set(a.productId, list);
+    }
+  } catch { /* بلا إضافات */ }
+  return out;
+}
+
 export async function searchSocialInboxProducts(query: string, locale: string) {
   return attempt(async (): Promise<InboxProduct[]> => {
     await requireAdministrator();
@@ -74,10 +95,10 @@ export async function searchSocialInboxProducts(query: string, locale: string) {
       select: { id: true, name: true, slug: true, images: true, price: true, shippingPrice: true, stock: true, colors: true, offers: true },
       orderBy: { name: "asc" }, take: 20,
     });
-    const available = await getAvailableStocks(products);
+    const [available, addons] = await Promise.all([getAvailableStocks(products), inboxAddons(products.map(product => product.id))]);
     return products.map(product => ({ id: product.id, name: product.name, slug: product.slug,
       image: product.images[0] || null, price: Number(product.price), shippingPrice: Number(product.shippingPrice),
-      available: available.get(product.id) || 0, colors: product.colors, offers: product.offers,
+      available: available.get(product.id) || 0, colors: product.colors, offers: product.offers, addons: addons.get(product.id) ?? [],
       url: new URL(`/${locale === "en" ? "en" : "ar"}/product/${encodeURIComponent(product.slug)}`, storefront.origin).toString(),
     }));
   });
@@ -139,7 +160,7 @@ export async function prepareSocialInboxOrder(input: { pageId: string; platform:
     });
     const rank = new Map([manual, ...postProducts.map(product => product.id)].filter((id): id is string => !!id).map((id, index) => [id, index]));
     products.sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99));
-    const available = await getAvailableStocks(products);
+    const [available, addons] = await Promise.all([getAvailableStocks(products), inboxAddons(products.map(product => product.id))]);
     const linked = await prisma.socialInboxOrder.findMany({ where: { pageId: ctx.pageId, platform: ctx.platform, conversationId },
       orderBy: { createdAt: "desc" }, take: 5,
       select: { order: { select: { id: true, status: true, phoneNumber: true, createdAt: true } } } });
@@ -148,7 +169,7 @@ export async function prepareSocialInboxOrder(input: { pageId: string; platform:
     return { ...fields, hasOlderMessages: !!messages.after,
       products: products.map(product => ({ id: product.id, name: product.name, slug: product.slug, image: product.images[0] || null,
         price: Number(product.price), shippingPrice: Number(product.shippingPrice), available: available.get(product.id) || 0,
-        colors: product.colors, offers: product.offers,
+        colors: product.colors, offers: product.offers, addons: addons.get(product.id) ?? [],
         url: new URL(`/ar/landing/${encodeURIComponent(product.slug)}`, storefront.origin).toString() })),
       linked: [...new Map(linked.map(({ order }) => [order.id, { ...order, createdAt: order.createdAt.toISOString() }])).values()],
     };

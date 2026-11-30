@@ -1,7 +1,10 @@
 import type { InboxItem } from "./inbox";
 
 export type QuickReply = { id: string; shortcut: string; title: string; text: string };
-export type InboxProduct = { id: string; name: string; slug: string; image: string | null; price: number; shippingPrice: number; available: number; url: string; colors?: string[]; offers?: string | null };
+export type InboxProduct = { id: string; name: string; slug: string; image: string | null; price: number; shippingPrice: number; available: number; url: string; colors?: string[]; offers?: string | null;
+  /** إضافات المنتج المفعّلة مع المتبقي من مخزونها (للاختيار عند تسجيل الطلب). */
+  addons?: InboxProductAddon[] };
+export type InboxProductAddon = { id: string; name: string; price: number; remaining: number };
 export const DEFAULT_QUICK_REPLIES: QuickReply[] = [
   { id: "greeting", shortcut: "سلام", title: "رد السلام", text: "وعليكم السلام ورحمة الله وبركاته 🌷" },
   { id: "hello", shortcut: "ترحيب", title: "ترحيب", text: "أهلاً {الاسم}، نورتنا 🌷 شلون نكدر نساعدك؟" },

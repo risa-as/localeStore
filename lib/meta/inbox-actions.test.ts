@@ -410,3 +410,16 @@ it("retries an Instagram inbox timeout with a smaller page and preserves Meta's 
   expect(await getSocialInboxList(input)).toMatchObject({ ok: false, message: expect.stringContaining("-2/2534084") });
   expect(graph).toHaveBeenCalledTimes(4);
 });
+
+it("passes the add-ons the staff picked for each product to checkout", async () => {
+  jest.mocked(submitQuickOrderItems).mockResolvedValue({ orderId: "order1", kind: "created", replay: false });
+  const ctx = { pageId: "page1", platform: "facebook" as const, token: "PRIVATE_PAGE", secret: "secret", userId: "admin1" };
+  const addon = "44444444-4444-4444-8444-444444444444";
+  const input = { pageId: ctx.pageId, platform: ctx.platform, handle: resourceHandle(ctx, "conversation", "thread1"),
+    requestId: "55555555-5555-4555-8555-555555555555", phoneNumber: "07701234567", governorate: "Baghdad", address: "عنوان كامل",
+    items: [{ productId: "22222222-2222-4222-8222-222222222222", quantity: 1, addons: [{ addonId: addon, qty: 2 }] }] };
+  expect((await approveSocialInboxOrder(input)).ok).toBe(true);
+  expect(jest.mocked(submitQuickOrderItems).mock.calls.at(-1)?.[1]).toEqual([
+    expect.objectContaining({ productId: "22222222-2222-4222-8222-222222222222", addons: [{ addonId: addon, qty: 2 }] }),
+  ]);
+});

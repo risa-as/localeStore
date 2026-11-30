@@ -20,11 +20,15 @@ import { inboxOrderLookupHref, type SelectedOrderFields } from "@/lib/meta/inbox
 
 type Scope = { pageId: string; platform: SocialPlatform; handle: string };
 type Fields = { phoneNumber: string; governorate: string; address: string };
-type DraftLine = { product: InboxProduct; quantity: number; selectedColor: string };
+type DraftLine = { product: InboxProduct; quantity: number; selectedColor: string;
+  /** الإضافات المختارة: { addonId: العدد } */
+  addons: Record<string, number> };
 const control = "w-full rounded-[10px] border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 const fieldError = "text-xs leading-normal text-destructive";
 const productColumns = "lg:grid-cols-[minmax(0,1fr)_5.5rem_5rem_5.5rem_2rem]";
-const draftLine = (product: InboxProduct, quantity: number): DraftLine => ({ product, quantity, selectedColor: product.colors?.[0] || "" });
+const draftLine = (product: InboxProduct, quantity: number): DraftLine => ({ product, quantity, selectedColor: product.colors?.[0] || "", addons: {} });
+const chosenAddons = (line: DraftLine) => Object.entries(line.addons).filter(([, qty]) => qty > 0).map(([addonId, qty]) => ({ addonId, qty }));
+const addonsTotal = (line: DraftLine) => (line.product.addons ?? []).reduce((sum, a) => sum + a.price * (line.addons[a.id] ?? 0), 0);
 
 export default function SocialInboxOrder({ scope, suggestedProduct, disabled, onWorking, selectedFields, onSelectedFieldChange, source, onApproved }: {
   scope: Scope; suggestedProduct?: InboxProduct; disabled: boolean; onWorking: (working: boolean) => void;
@@ -60,7 +64,7 @@ export default function SocialInboxOrder({ scope, suggestedProduct, disabled, on
     setDraft(previous => previous.length >= MAX_QUICK_ORDER_PRODUCTS || previous.some(line => line.product.id === item.id)
       ? previous : [...previous, draftLine(item, previous.length ? 1 : initialQuantity)]);
   }
-  function editLine(id: string, changes: Partial<Pick<DraftLine, "quantity" | "selectedColor">>) {
+  function editLine(id: string, changes: Partial<Pick<DraftLine, "quantity" | "selectedColor" | "addons">>) {
     setDraft(previous => previous.map(line => line.product.id === id ? { ...line, ...changes } : line));
   }
   async function prepare() {
@@ -103,12 +107,16 @@ export default function SocialInboxOrder({ scope, suggestedProduct, disabled, on
   const reviewAddress = !invalidAddress && fields.address.trim() === preparedAddress.current
     && warnings.some(warning => warning.startsWith("اقتُرح العنوان من نص الرسالة"));
   const reviewWarnings = warnings.filter(warning => !warning.startsWith("لم أجد عنواناً بصيغة واضحة") && !warning.startsWith("اقتُرح العنوان من نص الرسالة"));
-  const lines = quickOrderLinesSchema.safeParse(draft.map(({ product, quantity, selectedColor }) => ({ productId: product.id, quantity, selectedColor })));
+  const lines = quickOrderLinesSchema.safeParse(draft.map(line => {
+    const addons = chosenAddons(line);
+    return { productId: line.product.id, quantity: line.quantity, selectedColor: line.selectedColor, ...(addons.length ? { addons } : {}) };
+  }));
   const lineIssue = lines.error?.issues[0];
   const validColors = draft.every(({ product, selectedColor }) => !product.colors?.length || product.colors.includes(selectedColor));
   const canApprove = ready && validation.success && !invalidGovernorate && lines.success && validColors;
   const itemsPrice = computeItemsPriceTotal(draft.map(({ product, quantity }) => ({ productId: product.id, unitPrice: product.price, quantity })), new Map(draft.map(({ product }) => [product.id, product.offers])));
   const shippingPrice = draft.length ? Math.max(...draft.map(({ product }) => product.shippingPrice)) : 0;
+  const draftAddonsTotal = draft.reduce((sum, line) => sum + addonsTotal(line), 0);
   const draftIds = new Set(draft.map(line => line.product.id));
   const availableResults = products.filter(product => !draftIds.has(product.id));
   async function approve() {
@@ -256,9 +264,12 @@ export default function SocialInboxOrder({ scope, suggestedProduct, disabled, on
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 space-y-0.5">
               <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">الإجمالي التقديري
-                <bdi className="whitespace-nowrap pb-0.5 text-base font-bold leading-relaxed tabular-nums text-foreground" aria-live="polite">{lines.success ? money(itemsPrice + shippingPrice) : "—"}</bdi>
+                <bdi className="whitespace-nowrap pb-0.5 text-base font-bold leading-relaxed tabular-nums text-foreground" aria-live="polite">{lines.success ? money(itemsPrice + draftAddonsTotal + shippingPrice) : "—"}</bdi>
               </p>
-              {lines.success && <p className="text-xs leading-relaxed text-muted-foreground">{shippingPrice > 0 ? "يشمل التوصيل " + money(shippingPrice) : "التوصيل مجاني"}</p>}
+              {lines.success && <p className="text-xs leading-relaxed text-muted-foreground">
+                {shippingPrice > 0 ? "يشمل التوصيل " + money(shippingPrice) : "التوصيل مجاني"}
+                {draftAddonsTotal > 0 && " · والإضافات " + money(draftAddonsTotal)}
+              </p>}
             </div>
             <Button type="submit" className="h-9 shrink-0 rounded-[10px] px-3" disabled={!canApprove || pending}>
               {pending ? <Loader2 className="size-4 animate-spin" /> : <ClipboardCheck className="size-4" />}{pending ? "جارٍ الاعتماد…" : "اعتماد الطلب"}
@@ -271,7 +282,7 @@ export default function SocialInboxOrder({ scope, suggestedProduct, disabled, on
 }
 
 function DraftProductRow({ line, pending, onChange, onRemove }: {
-  line: DraftLine; pending: boolean; onChange: (changes: Partial<Pick<DraftLine, "quantity" | "selectedColor">>) => void; onRemove: () => void;
+  line: DraftLine; pending: boolean; onChange: (changes: Partial<Pick<DraftLine, "quantity" | "selectedColor" | "addons">>) => void; onRemove: () => void;
 }) {
   const { product, quantity, selectedColor } = line;
   const short = quantity > product.available;
@@ -303,5 +314,42 @@ function DraftProductRow({ line, pending, onChange, onRemove }: {
     <bdi className="break-words pb-0.5 text-end text-xs font-semibold leading-loose tabular-nums max-lg:col-start-3 max-lg:row-start-2 lg:text-center">{subtotal}</bdi>
     <Button type="button" size="icon" variant="ghost" className="size-8 justify-self-end rounded-[10px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive max-lg:col-start-3 max-lg:row-start-1"
       aria-label={"إزالة " + product.name} onClick={onRemove}><Trash2 className="size-3.5" /></Button>
+    {!!product.addons?.length && <AddonPicker addons={product.addons} value={line.addons} pending={pending}
+      onChange={addons => onChange({ addons })} />}
   </li>;
+}
+
+/** إضافات المنتج داخل سطره: اسم الإضافة وسعرها والمتبقي، وعداد − / + لكل إضافة. */
+function AddonPicker({ addons, value, pending, onChange }: {
+  addons: NonNullable<InboxProduct["addons"]>; value: Record<string, number>; pending: boolean;
+  onChange: (next: Record<string, number>) => void;
+}) {
+  const set = (id: string, qty: number) => {
+    const next = { ...value };
+    if (qty <= 0) delete next[id]; else next[id] = Math.min(99, qty);
+    onChange(next);
+  };
+  return <div className="col-span-full space-y-1.5 rounded-[10px] border border-dashed bg-muted/30 p-2">
+    <p className="text-xs font-medium text-muted-foreground">الإضافات</p>
+    <ul className="flex flex-wrap gap-1.5">
+      {addons.map(addon => {
+        const qty = value[addon.id] ?? 0;
+        const soldOut = addon.remaining <= 0;
+        return <li key={addon.id} className={`flex items-center gap-1.5 rounded-[10px] border px-2 py-1 text-xs ${qty ? "border-emerald-500/50 bg-emerald-500/10" : "bg-background"}`}>
+          <span className="font-medium">{addon.name}</span>
+          <bdi className="tabular-nums text-muted-foreground">+{money(addon.price)}</bdi>
+          {soldOut
+            ? <span className="rounded-full bg-red-500/10 px-1.5 text-[10px] font-semibold text-red-700 dark:text-red-400" title="الطلب يُقبل رغم النفاد — جهّزها قبل التوصيل">نفدت</span>
+            : <span className="text-[10px] text-muted-foreground">متبقي {addon.remaining}</span>}
+          <span className="ms-1 inline-flex items-center overflow-hidden rounded-md border">
+            <button type="button" disabled={pending || qty <= 0} className="grid size-6 place-items-center hover:bg-muted disabled:opacity-40"
+              aria-label={"تقليل " + addon.name} onClick={() => set(addon.id, qty - 1)}><Minus className="size-3" /></button>
+            <span className="min-w-5 text-center tabular-nums">{qty}</span>
+            <button type="button" disabled={pending || qty >= 99} className="grid size-6 place-items-center hover:bg-muted disabled:opacity-40"
+              aria-label={"زيادة " + addon.name} onClick={() => set(addon.id, qty + 1)}><Plus className="size-3" /></button>
+          </span>
+        </li>;
+      })}
+    </ul>
+  </div>;
 }
