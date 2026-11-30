@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import crypto from "crypto";
 import { advanceWaStatus } from "@/lib/whatsapp-status";
 import { RETURN_INQUIRY_STATUSES } from "@/lib/orders/return-inquiry";
@@ -8,6 +8,7 @@ import {
   resolveInboundOwnership,
   ownsStatusUpdate,
 } from "@/lib/whatsapp-tenant";
+import { FORWARDED_HEADER, forwardWebhook, getForwardTargets } from "@/lib/whatsapp-forward";
 
 /**
  * Webhook واتساب — يوجَّه إليه Callback URL في تطبيق Meta:
@@ -354,6 +355,13 @@ export async function POST(req: Request) {
       req.headers.get("x-hub-signature-256"),
     );
     if (!ok) return new Response("Invalid signature", { status: 401 });
+  }
+
+  // Meta تُرسل للرقم المشترك إلى هذا الرابط فقط — نمرّر الحدث الموقَّع كما هو
+  // للمتاجر الأخرى (بعد الرد على Meta، دون انتظار)، ولا نمرّر حدثاً وصلنا مُمرَّراً.
+  const signature = req.headers.get("x-hub-signature-256");
+  if (signature && !req.headers.get(FORWARDED_HEADER) && getForwardTargets().length) {
+    after(() => forwardWebhook(rawBody, signature).then(() => undefined));
   }
 
   let payload: {
