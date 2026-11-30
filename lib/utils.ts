@@ -55,6 +55,12 @@ export function formatError(error: unknown) {
     };
   }
 
+  // رسائل التحقق العربية التي نرميها عمداً (مثل «هذه الدفعة مرتبطة بحركات مخزون…»)
+  // موجّهة للمستخدم — تُعرض كما هي بدل «خطأ غير متوقع» الذي يخفي السبب.
+  if (error instanceof Error && /\p{Script=Arabic}/u.test(error.message)) {
+    return { success: false, fieldErrors: {}, formError: error.message };
+  }
+
   // UNKNOWN ERROR
   return {
     success: false,
