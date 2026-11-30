@@ -58,7 +58,14 @@ export async function transitionOrder(tx: OrderTransaction, orderId: string, sta
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId}::uuid FOR UPDATE`;
   const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { orderitems: true } });
   if (order.status === status) return false;
-  if (order.inventoryDispatchedAt && !order.inventoryReturnedAt && ["home", "delete", "banned", "unavailable", "waiting"].includes(status)) {
+  // «معلق» ← «رئيسية»: الطلب أُعيد قبل أن يغادر فعلياً مع المندوب (سُحب من شركة
+  // التوصيل). نتراجع عن خروج المخزون — القطع تعود والكلفة المسجّلة تُحذف — ونمسح
+  // الباركود حتى يُرسل لاحقاً كشحنة جديدة. بقية الحالات المشحونة تبقى تتطلب استلام الراجع.
+  const undoDispatch = order.status === "pending" && status === "home" && !!order.inventoryDispatchedAt && !order.inventoryReturnedAt;
+  if (undoDispatch) {
+    await tx.inventoryAllocation.deleteMany({ where: { orderId, returnedAt: null } });
+    await tx.orderItem.updateMany({ where: { orderId }, data: { costTotal: null, costSource: null } });
+  } else if (order.inventoryDispatchedAt && !order.inventoryReturnedAt && ["home", "delete", "banned", "unavailable", "waiting"].includes(status)) {
     throw new Error("استلم الراجع في المخزن قبل إعادة الطلب أو إلغائه");
   }
   if (dispatched.includes(status) && (!order.inventoryDispatchedAt || order.inventoryReturnedAt)) {
@@ -81,6 +88,10 @@ export async function transitionOrder(tx: OrderTransaction, orderId: string, sta
     ...(["returned", "returnReceived"].includes(status) ? { isPaid: false, paidAt: null } : {}),
     ...(complete && !order.deliveredAt ? { deliveredAt: new Date() } : {}),
     ...(status === "returnReceived" ? { inventoryReturnedAt: new Date() } : {}),
+    ...(undoDispatch ? {
+      inventoryDispatchedAt: null, inventoryReturnedAt: null,
+      deliveryTrackingId: null, deliverySentAt: null, deliveryRawStatus: null,
+    } : {}),
   } });
   if (status === "home") await reserveOrderStock(tx, orderId);
   if (complete) await tx.storeEvent.createMany({ data: [{ name: "order_delivered", orderId, sessionId: orderId, eventKey: `order_delivered:${orderId}` }], skipDuplicates: true });

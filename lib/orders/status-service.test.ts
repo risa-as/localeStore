@@ -17,6 +17,7 @@ function fixture() {
     orderItem: {
       aggregate: async () => ({ _sum: { qty: 0 } }),
       update: async ({ where, data }: any) => Object.assign(orders.get(where.orderId_productId.orderId).orderitems[0], data),
+      updateMany: async ({ where, data }: any) => orders.get(where.orderId).orderitems.forEach((i: any) => Object.assign(i, data)),
     },
     inventoryAllocation: {
       findMany: async ({ where }: any) => allocations.filter(a => !a.returnedAt && (!where?.productId || a.productId === where.productId)),
@@ -83,4 +84,28 @@ it("redoes the stock and cost of a dispatched order after its quantity is edited
   expect(orders.get("B").orderitems[0].costTotal).toBe(20);
   // An order still at home has nothing to redo.
   await expect(reallocateDispatchedOrder(tx, "C")).resolves.toBe(false);
+});
+
+it("moving a pending order back home releases its stock, clears its cost and barcode", async () => {
+  const { tx, orders, allocations } = fixture();
+  await transitionOrder(tx, "A", "pending", "test");
+  Object.assign(orders.get("A"), { deliveryTrackingId: "QR123", deliverySentAt: new Date(), deliveryRawStatus: "1" });
+  expect(allocations).toHaveLength(1);
+  await transitionOrder(tx, "A", "home", "test");
+  const a = orders.get("A");
+  expect(a.status).toBe("home");
+  expect(allocations).toHaveLength(0);
+  expect(a.orderitems[0].costTotal).toBeNull();
+  expect(a).toMatchObject({ inventoryDispatchedAt: null, deliveryTrackingId: null, deliverySentAt: null, deliveryRawStatus: null });
+  // يُشحن من جديد بشكل طبيعي
+  await transitionOrder(tx, "A", "pending", "test");
+  expect(allocations).toHaveLength(1);
+  expect(orders.get("A").orderitems[0].costTotal).toBe(10);
+});
+
+it("still blocks a returned (not yet received) order from going straight back home", async () => {
+  const { tx } = fixture();
+  await transitionOrder(tx, "A", "pending", "test");
+  await transitionOrder(tx, "A", "returned", "test");
+  await expect(transitionOrder(tx, "A", "home", "test")).rejects.toThrow("استلم الراجع");
 });
