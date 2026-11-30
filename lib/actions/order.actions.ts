@@ -1,6 +1,7 @@
 "use server";
 import { submitQuickOrder } from "@/lib/orders/quick-order";
 import { addonsTotals, markAddonStock, orderAddonsRevenue } from "@/lib/addons";
+import { buildDeliveryNotes } from "@/lib/delivery/notes";
 import { reserveOrderStock } from "@/lib/orders/reservations";
 import { syncModonOrders as syncModonOrdersInternal } from "@/lib/orders/internal-operations";
 import { requireStaff, requireAdministrator, requireUser } from "@/lib/authorization";
@@ -89,7 +90,7 @@ function buildDeliveryInput(o: {
   quantity?: number | null;
   totalPrice?: Prisma.Decimal | number | string | null;
   notes?: string | null;
-  orderitems?: { name: string; selectedColor?: string | null }[] | null;
+  orderitems?: { name: string; selectedColor?: string | null; addons?: { name: string; qty: number }[] }[] | null;
 }): DeliveryOrderInput {
   const price = toIqdAmount(o.totalPrice);
   const productNames =
@@ -102,17 +103,6 @@ function buildDeliveryInput(o: {
           )
           .join(" + ")
       : "طلب إلكتروني";
-  // اللون يدخل الملاحظات المُرسلة لشركة التوصيل — اختياري لبعض المنتجات فقط.
-  const colorParts =
-    o.orderitems
-      ?.map((i) => i.selectedColor?.trim())
-      .filter((c): c is string => !!c) ?? [];
-  const colorNote =
-    colorParts.length > 0
-      ? `اللون: ${[...new Set(colorParts)].join(" / ")}`
-      : '';
-  const baseNotes =
-    o.notes && o.notes.trim().length > 0 ? o.notes.trim() : '';
   return {
     clientName: o.fullName ?? "",
     phone: o.phoneNumber ?? "",
@@ -121,7 +111,8 @@ function buildDeliveryInput(o: {
     itemsNumber: o.quantity ?? 1,
     price,
     productNames,
-    notes: [baseNotes, colorNote].filter(Boolean).join(" | ") || undefined,
+    // ملاحظة الطلب + اللون + الإضافات وعددها (انظر lib/delivery/notes.ts).
+    notes: buildDeliveryNotes(o.notes, o.orderitems),
     referenceId: o.id ?? undefined,
   };
 }
@@ -909,7 +900,7 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
     const additions = order.addedOrderItems ?? [];
 
     // بيانات العناصر بعد التعديل — تُستخدم لاحقاً في إرسال التوصيل والواتساب
-    let freshItems: { name: string; selectedColor: string | null; qty: number }[] =
+    let freshItems: { name: string; selectedColor: string | null; qty: number; addons?: { name: string; qty: number }[] }[] =
       existingOrder?.orderitems?.map((i) => ({ ...i, qty: 0 })) ?? [];
     let freshQuantity = existingOrder?.quantity ?? 0;
     let freshTotalPrice = Number(order.totalPrice);
@@ -1006,10 +997,12 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
       if (itemsChanged) await reallocateDispatchedOrder(tx, order.id);
       changedShippedOrder = !!locked.deliveryTrackingId && locked.status !== "home" &&
         (itemsChanged || Number(locked.totalPrice) !== freshTotalPrice);
+      const itemAddons = await tx.orderItemAddon.findMany({ where: { orderId: order.id }, select: { productId: true, name: true, qty: true } });
       freshItems = updatedItems.map((i) => ({
         name: i.name,
         selectedColor: i.selectedColor,
         qty: i.qty,
+        addons: itemAddons.filter((a) => a.productId === i.productId),
       }));
       freshQuantity = newQuantity;
 
@@ -1115,7 +1108,7 @@ export async function bulkUpdateOrderStatus(ids: string[], status: string) {
           totalPrice: true,
           notes: true,
           orderitems: {
-            select: { name: true, qty: true, selectedColor: true },
+            select: { name: true, qty: true, selectedColor: true, addons: { select: { name: true, qty: true } } },
           },
         },
       });
@@ -1188,7 +1181,7 @@ export async function resendOrderToModon(orderId: string) {
         deliveryTrackingId: true,
         status: true,
         orderitems: {
-          select: { name: true, qty: true, selectedColor: true },
+          select: { name: true, qty: true, selectedColor: true, addons: { select: { name: true, qty: true } } },
         },
       },
     });
