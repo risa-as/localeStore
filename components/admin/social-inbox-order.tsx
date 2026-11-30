@@ -339,12 +339,12 @@ function AddonPicker({ addons, value, pending, onChange }: {
       <span>إضافات المنتج</span>
       {chosen > 0 && <span className="ms-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold leading-none text-emerald-700 dark:text-emerald-400">{chosen} مختارة</span>}
     </p>
-    <ul className="pb-1.5">
+    <ul className="space-y-1 px-1.5 pb-2 pt-2">
       {addons.map(addon => {
         const qty = value[addon.id] ?? 0;
         const soldOut = addon.remaining <= 0;
         return <li key={addon.id}
-          className={`grid grid-cols-[minmax(0,1fr)_5.5rem_4.5rem] items-center gap-2 px-2.5 py-1.5 transition-colors ${productColumns} ${qty ? "bg-emerald-500/[0.07]" : ""}`}>
+          className={`grid grid-cols-[minmax(0,1fr)_5.5rem_4.5rem] items-center gap-2 rounded-[10px] border px-2 py-1.5 transition-colors ${productColumns} ${qty ? "border-emerald-500/40 bg-emerald-500/[0.07]" : "border-transparent bg-background/60"}`}>
           <div className="flex min-w-0 items-center gap-2">
             <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-full border ${qty ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-background text-muted-foreground"}`}>
               <Plus className="size-3" />
