@@ -335,8 +335,9 @@ function AddonPicker({ addons, value, pending, onChange }: {
   const chosen = addons.filter(addon => (value[addon.id] ?? 0) > 0).length;
   return <div className="col-span-full -mx-2.5 -mb-2.5 mt-0.5 border-t border-dashed bg-muted/25">
     <p className="flex items-center gap-1.5 px-2.5 pt-2 text-xs font-medium text-muted-foreground">
-      <Sparkles aria-hidden="true" className="size-3.5 text-amber-500" />إضافات المنتج
-      {chosen > 0 && <span className="rounded-full bg-emerald-500/15 px-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">{chosen} مختارة</span>}
+      <Sparkles aria-hidden="true" className="size-3.5 text-amber-500" />
+      <span>إضافات المنتج</span>
+      {chosen > 0 && <span className="ms-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold leading-none text-emerald-700 dark:text-emerald-400">{chosen} مختارة</span>}
     </p>
     <ul className="pb-1.5">
       {addons.map(addon => {
