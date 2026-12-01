@@ -65,7 +65,7 @@ it("keeps a wholesale sale in its own row, out of retail order counts, with its 
   expect(w.totalRevenue).toBeCloseTo(985); // 990 − 5 توصيلك
   expect(w.totalProfit).toBeCloseTo(585);
   expect(stats.inconsistentOrders).toEqual([]); // الخصم مسجّل فيتطابق الإجمالي
-  expect(stats.orderSummary.totalOrderCount).toBe(1); // المفرد فقط
+  expect(stats.orderSummary.totalOrderCount).toBe(2); // مفرد + جملة (يطابق الربح الكلي)
   expect(stats.orderSummary.othersOrderCount).toBe(0); // طلب الجملة في البصرة لا يُعدّ
   expect(stats.orderSummary.avgOrderValue).toBe(32);
   expect(stats.wholesaleSummary).toMatchObject({ orders: 1, receivable: 390 });

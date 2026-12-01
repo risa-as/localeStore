@@ -11,6 +11,8 @@ interface ProductStat {
   totalRevenue: number;
   totalCost: number;
   totalProfit: number;
+  /** «wholesale» = صف الجملة (بلا إعلانات). */
+  channel?: "retail" | "wholesale";
 }
 
 interface ProfitExportButtonProps {
@@ -76,12 +78,13 @@ export default function ProfitExportButton({
         item.totalRevenue > 0
           ? ((item.totalProfit / item.totalRevenue) * 100).toFixed(1) + "%"
           : "0%";
-      const adCost = adMap.get(item.productId) ?? 0;
+      // صف الجملة بلا إعلانات — وإلا تُحسب إعلانات المنتج مرتين.
+      const adCost = item.channel === "wholesale" ? 0 : adMap.get(item.productId) ?? 0;
       const scaledProfit = item.totalProfit * profitScale;
       const profitAfterAd = scaledProfit - adCost;
       return {
         "#": i + 1,
-        المنتج: item.name,
+        المنتج: item.channel === "wholesale" ? `${item.name} (جملة)` : item.name,
         الكمية: item.totalQty,
         "الإيراد الصافي (د.ع)": toIQD(item.totalRevenue * revScale),
         "تكلفة البضاعة (د.ع)": toIQD(

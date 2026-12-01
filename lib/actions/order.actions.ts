@@ -1731,11 +1731,13 @@ export async function getOrderProfitStats({
     (a, b) => b.totalProfit - a.totalProfit,
   );
 
-  // عدد طلبات المفرد ومتوسطها — الجملة منفصلة في wholesaleSummary.
-  const totalOrderCount = baghdadOrderCount + othersOrderCount;
+  // كل الطلبات المكتملة (مفرد + جملة) — يطابق الربح الكلي في «متوسط الربح لكل طلب».
+  // متوسط قيمة الطلب للمفرد فقط: صفقة جملة واحدة كانت ستضخّمه.
+  const retailOrderCount = baghdadOrderCount + othersOrderCount;
+  const totalOrderCount = retailOrderCount + wholesaleSummary.orders;
   const retailGrossRevenue = totalGrossRevenue - orders.filter((o) => o.wholesale).reduce((s, o) => s + Number(o.totalPrice), 0);
   const avgOrderValue =
-    totalOrderCount > 0 ? retailGrossRevenue / totalOrderCount : 0;
+    retailOrderCount > 0 ? retailGrossRevenue / retailOrderCount : 0;
 
   // Walk every calendar day in the range so the chart has no gaps — days with no
   // orders must render as zero, not be skipped (which would distort the x-axis).

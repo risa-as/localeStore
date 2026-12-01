@@ -301,7 +301,9 @@ export default function ProfitDashboard({
 
   // ── Cost composition bar (share of what was collected) ───────────────────
 
+  // المبيعات كلها (أساس نسب التكاليف)، والمحصَّل فعلاً = بعد طرح ذمم الجملة غير المقبوضة.
   const collected = orderSummary.totalGrossRevenue;
+  const receivable = wholesaleSummary?.receivable ?? 0;
   const deliveryCost = orderSummary.totalActualShippingCost;
   const pctOf = (n: number) => (collected > 0 ? (n / collected) * 100 : 0);
   const composition = [
@@ -659,9 +661,11 @@ export default function ProfitDashboard({
           <div className="pa-section-title">ملخّص الإيرادات والتكاليف</div>
           <div className="pa-grid">
             <Kpi
-              label="إجمالي ما حُصِّل"
+              label={receivable > 0 ? "إجمالي المبيعات" : "إجمالي ما حُصِّل"}
               value={formatCurrency(collected)}
-              meta={`من ${orderSummary.totalOrderCount} طلب مكتمل`}
+              meta={receivable > 0
+                ? `من ${orderSummary.totalOrderCount} طلب — منها ${formatCurrency(receivable)} ذمم جملة لم تُقبض`
+                : `من ${orderSummary.totalOrderCount} طلب مكتمل`}
             />
             <Kpi
               label="تكلفة التوصيل الفعلية"
@@ -1406,7 +1410,7 @@ export default function ProfitDashboard({
         <div className="w-full flex items-center justify-between gap-4 flex-wrap">
           <div className="flex gap-7 flex-wrap">
             <div>
-              <div className="pa-footer-label">إجمالي ما حُصِّل</div>
+              <div className="pa-footer-label">{receivable > 0 ? "إجمالي المبيعات (منها ذمم)" : "إجمالي ما حُصِّل"}</div>
               <div className="pa-footer-value">{formatCurrency(collected)}</div>
             </div>
             <div>

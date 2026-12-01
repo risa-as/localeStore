@@ -86,7 +86,7 @@ function NewSale({ products, onSaved }: { products: WholesaleProductOption[]; on
   const paidNow = paidMode === "full" ? total : paidMode === "deferred" ? 0 : Math.min(round2(num(paidPartial)), total);
 
   const loadTrader = async () => {
-    if (!/^07\d{9}$/.test(traderPhone.trim())) return;
+    if (traderPhone.trim().length < 10) return;
     const r = await getTraderLastPrices(traderPhone.trim());
     if (!r.ok) return;
     setLastPrices(r.data.prices);
@@ -102,7 +102,8 @@ function NewSale({ products, onSaved }: { products: WholesaleProductOption[]; on
 
   const problems: string[] = [];
   if (traderName.trim().length < 2) problems.push("اسم التاجر");
-  if (!/^07[5789]\d{8}$/.test(traderPhone.trim())) problems.push("رقم هاتف التاجر");
+  // التحقق الدقيق في الخادم (يحوّل الأرقام العربية و+964) — هنا فقط أنه مكتوب.
+  if (traderPhone.replace(/\D/g, "").length < 10 && traderPhone.replace(/[^٠-٩]/g, "").length < 10) problems.push("رقم هاتف التاجر");
   if (!parsed.length) problems.push("منتج واحد على الأقل");
   if (parsed.some((l) => l.qty < 1)) problems.push("كمية كل منتج");
 

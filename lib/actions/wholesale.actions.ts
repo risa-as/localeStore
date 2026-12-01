@@ -114,7 +114,18 @@ export async function createWholesaleOrder(input: z.input<typeof createSchema>) 
     const existing = await prisma.wholesaleOrder.findUnique({ where: { requestId: data.requestId }, select: { orderId: true } });
     if (existing) return { orderId: existing.orderId, replay: true };
 
-    const { orderId, itemsTotal, total } = await createWholesaleSale(data, session.user.id);
+    let created;
+    try {
+      created = await createWholesaleSale(data, session.user.id);
+    } catch (e) {
+      // نقرتان في نفس اللحظة: الثانية تصطدم بالفهرس الفريد لـ requestId — البيع محفوظ.
+      if ((e as { code?: string })?.code === "P2002") {
+        const saved = await prisma.wholesaleOrder.findUnique({ where: { requestId: data.requestId }, select: { orderId: true } });
+        if (saved) return { orderId: saved.orderId, replay: true };
+      }
+      throw e;
+    }
+    const { orderId, itemsTotal, total } = created;
     revalidate();
     return { orderId, replay: false, itemsTotal, total };
   });
