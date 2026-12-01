@@ -50,6 +50,8 @@ export type RemoteDeliveryOrder = {
   collectedPrice: number | null;
   clientName?: string | null;
   phone?: string | null;
+  /** وقت إنشاء الطلب لدى الشركة — يفصل تاريخ الحساب القديم عن فترة النظام */
+  createdAt?: Date | null;
 };
 
 /** الواجهة التي تنفّذها كل شركة توصيل. */

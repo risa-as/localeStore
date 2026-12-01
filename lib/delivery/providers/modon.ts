@@ -10,6 +10,7 @@ import type {
   RemoteDeliveryOrder,
   SendOrderResult,
 } from "../types";
+import { parseBaghdadDateTime } from "../remote-history";
 
 const BASE = "https://mcht.modon-express.net/v1";
 
@@ -213,6 +214,7 @@ export const modonProvider: DeliveryProvider = {
             collectedPrice: o.price != null ? Number(o.price) : null,
             clientName: o.client_name ?? null,
             phone: o.client_mobile ?? null,
+            createdAt: parseBaghdadDateTime(o.created_at),
           };
         })
         .filter((o) => o.trackingId !== "");

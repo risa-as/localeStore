@@ -29,6 +29,7 @@ import { getDeliveryProvider, type DeliveryOrderInput } from "@/lib/delivery";
 import { buildFefoContexts, saleKey } from "@/lib/fefo-cogs";
 import { computeItemsPriceTotal, computeOrderPricing, toIqdAmount } from "@/lib/pricing";
 import { sendCAPIEvent } from "@/lib/actions/facebook.actions";
+import { splitRemoteByStart } from "@/lib/delivery/remote-history";
 import { sendOrderConfirmation, sendOrderReturned } from "@/lib/whatsapp";
 import {
   appendNote,
@@ -1952,6 +1953,7 @@ export async function getModonStats() {
         fullName: true,
         phoneNumber: true,
         createdAt: true,
+        deliverySentAt: true,
       },
     }),
 
@@ -1972,9 +1974,15 @@ export async function getModonStats() {
   ]);
 
   // مدن تتجاهل المعرّفات وتجلب الكل؛ برايم يستعلم بها (shipments-info).
-  const remoteOrders = await getDeliveryProvider().fetchRemoteOrders(
+  const remoteAll = await getDeliveryProvider().fetchRemoteOrders(
     localOrders.map((o) => String(o.deliveryTrackingId)),
   );
+  // حساب الشركة قد يحمل تاريخاً أقدم من بدء النظام — لا نعدّه «مفقوداً من نظامنا».
+  const firstLocalSend = localOrders.reduce<Date | null>((min, o) => {
+    const t = o.deliverySentAt ?? o.createdAt;
+    return !min || t < min ? t : min;
+  }, null);
+  const { inScope: remoteOrders, olderHistory } = splitRemoteByStart(remoteAll, firstLocalSend);
 
   // إحصائيات الحالات (فقط طلبات أُرسلت لشركة التوصيل)
   const counts: Record<string, number> = {};
@@ -1988,7 +1996,8 @@ export async function getModonStats() {
   const localQrIds = new Set(
     localOrders.map((o) => String(o.deliveryTrackingId)),
   );
-  const modonIds = new Set(remoteOrders.map((o) => o.trackingId));
+  // كل الحساب (لا الفترة فقط) — طلب قديم أرسلناه يبقى موجوداً لدى الشركة
+  const modonIds = new Set(remoteAll.map((o) => o.trackingId));
 
   // موجودة عندنا لكن مفقودة من شركة التوصيل
   const missingInModon = localOrders.filter(
@@ -2032,7 +2041,9 @@ export async function getModonStats() {
   return convertToPlainObject({
     counts,
     totalSentToModon,
-    totalInModon: modonIds.size,
+    totalInModon: remoteOrders.length,
+    olderHistory,
+    firstLocalSend,
     missingInModon: missingInModon.map((o) => ({
       id: o.id,
       modonQrId: o.deliveryTrackingId,

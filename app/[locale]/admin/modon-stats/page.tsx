@@ -66,6 +66,8 @@ export default async function ModonStatsPage() {
     totalInModon,
     missingInModon,
     missingInLocal,
+    olderHistory,
+    firstLocalSend,
     priceStats,
     daily,
   } = await getModonStats();
@@ -103,6 +105,9 @@ export default async function ModonStatsPage() {
         <KPI
           label="موجود في مدن"
           value={totalInModon}
+          sub={olderHistory > 0 && firstLocalSend
+            ? `منذ ${new Date(firstLocalSend).toLocaleDateString("en-GB")} · ${olderHistory} أقدم مستبعدة`
+            : undefined}
           icon={<Package className="w-4 h-4" />}
         />
         <KPI
@@ -176,7 +181,9 @@ export default async function ModonStatsPage() {
 
           <MissingCard
             title="مفقودة من نظامنا"
-            subtitle="موجودة في مدن — لا سجل لها عندنا"
+            subtitle={olderHistory > 0
+              ? "موجودة في مدن — لا سجل لها عندنا (منذ بدء النظام)"
+              : "موجودة في مدن — لا سجل لها عندنا"}
             count={missingInLocal.length}
           >
             {missingInLocal.length === 0 ? (
@@ -276,11 +283,13 @@ function KPI({
   value,
   icon,
   color,
+  sub,
 }: {
   label: string;
   value: string | number;
   icon?: React.ReactNode;
   color?: "green" | "red";
+  sub?: string;
 }) {
   const textColor =
     color === "green"
@@ -295,6 +304,7 @@ function KPI({
         {icon}
       </div>
       <p className={`text-2xl font-bold leading-none ${textColor}`}>{value}</p>
+      {sub && <p className="text-[11px] text-muted-foreground">{sub}</p>}
     </div>
   );
 }
