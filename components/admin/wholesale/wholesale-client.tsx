@@ -298,6 +298,7 @@ function SaleRow({ row: r, open, onToggle, onChanged }: { row: WholesaleRow; ope
   const { toast } = useToast();
   const [amount, setAmount] = useState(String(r.remaining));
   const [pending, start] = useTransition();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const badge = r.status === "paid"
     ? { text: "مدفوع", cls: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" }
     : r.status === "partial"
@@ -371,10 +372,36 @@ function SaleRow({ row: r, open, onToggle, onChanged }: { row: WholesaleRow; ope
                 </Button>
               </div>
             )}
-            <button type="button" className="text-xs text-red-600 underline" disabled={pending}
-              onClick={() => window.confirm(`حذف بيع «${r.traderName}» نهائياً؟ تعود القطع للمخزون وتُحذف دفعاته، ولا يمكن التراجع.`) && run(() => deleteWholesaleOrder(r.orderId), "حُذف البيع وأُعيدت القطع للمخزون")}>
-              حذف هذا البيع (سُجّل خطأً)
-            </button>
+          </div>
+          <div className="lg:col-span-2 border-t pt-3">
+            {confirmDelete ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50 p-3 sm:flex-row sm:items-center dark:border-red-900/60 dark:bg-red-950/30">
+                <AlertTriangle className="size-5 shrink-0 text-red-600" />
+                <div className="flex-1 text-sm">
+                  <p className="font-medium text-red-700 dark:text-red-400">حذف بيع «{r.traderName}» نهائياً؟</p>
+                  <p className="text-xs text-red-700/80 dark:text-red-400/80">
+                    تعود {r.items.reduce((s, i) => s + i.qty, 0)} قطعة للمخزون وتُحذف {r.payments.length} دفعة. لا يمكن التراجع.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button type="button" size="sm" variant="outline" className="h-9" disabled={pending} onClick={() => setConfirmDelete(false)}>
+                    إلغاء
+                  </Button>
+                  <Button type="button" size="sm" variant="destructive" className="h-9" disabled={pending}
+                    onClick={() => run(() => deleteWholesaleOrder(r.orderId), "حُذف البيع وأُعيدت القطع للمخزون")}>
+                    {pending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} نعم، احذف البيع
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">سُجّل هذا البيع خطأً؟ احذفه لتعود القطع للمخزون.</p>
+                <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => setConfirmDelete(true)}
+                  className="h-8 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/60 dark:hover:bg-red-950/40">
+                  <Trash2 className="size-3.5" /> حذف البيع
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       )}
