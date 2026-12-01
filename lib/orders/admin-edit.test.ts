@@ -59,6 +59,7 @@ function orderWithCatalog() {
     },
     product: { findMany: jest.fn().mockResolvedValue([product]) },
     orderItemAddon: { findMany: jest.fn().mockResolvedValue([]) },
+    wholesaleOrder: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const runTransaction = prisma.$transaction as unknown as jest.Mock;
   runTransaction.mockImplementationOnce((work: (transaction: typeof tx) => Promise<unknown>) => work(tx));

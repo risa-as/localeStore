@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Tajawal } from "next/font/google";
 import { formatCurrency } from "@/lib/utils";
@@ -33,7 +33,13 @@ export type ProductStat = {
   totalProfit: number;
   orderCount: number;
   returnedQty: number;
+  /** «wholesale» = صف بيع الجملة للمنتج (بلا مصاريف إعلانات). */
+  channel?: "retail" | "wholesale";
 };
+
+/** مفتاح صف فريد: المنتج نفسه قد يظهر مرتين (مفرد + جملة). */
+const rowKey = (p: { productId: string; channel?: string }) =>
+  p.channel === "wholesale" ? `${p.productId}:wholesale` : p.productId;
 
 export type DailyPoint = {
   date: string;
@@ -44,6 +50,8 @@ export type DailyPoint = {
 
 export type ProfitDashboardProps = {
   productStats: ProductStat[];
+  /** ملخص مبيعات الجملة في الفترة (الإيراد صافٍ بعد توصيلك، والذمم = غير المحصّل). */
+  wholesaleSummary?: { orders: number; revenue: number; cost: number; profit: number; receivable: number };
   dailySeries: DailyPoint[];
   orderSummary: {
     totalOrderCount: number;
@@ -132,6 +140,7 @@ const marginOf = (p: ProductStat) =>
 
 export default function ProfitDashboard({
   productStats: rawProductStats,
+  wholesaleSummary,
   dailySeries,
   orderSummary,
   fefoActive,
@@ -171,7 +180,7 @@ export default function ProfitDashboard({
   // فيختفي من الجدول رغم أنه خسارة صافية — وهو أول ما يجب أن يُرى. نُلحقه بصفوف
   // صفرية (لا تغيّر أي إجمالي) ليظهر بتكلفته الإعلانية.
   const productStats = useMemo(() => {
-    const known = new Set(rawProductStats.map((p) => p.productId));
+    const known = new Set(rawProductStats.filter((p) => p.channel !== "wholesale").map((p) => p.productId));
     const extra = (expenses.adByProduct ?? [])
       .filter((a) => a.amount > 0 && !known.has(a.productId))
       .map((a) => ({
@@ -183,6 +192,7 @@ export default function ProfitDashboard({
         totalProfit: 0,
         orderCount: 0,
         returnedQty: 0,
+        channel: "retail" as const,
       }));
     return extra.length > 0 ? [...rawProductStats, ...extra] : rawProductStats;
   }, [rawProductStats, expenses.adByProduct]);
@@ -226,21 +236,29 @@ export default function ProfitDashboard({
       const scale = adsExpense / realTotal;
       for (const a of expenses.adByProduct)
         map.set(a.productId, a.amount * scale);
-    } else if (adsExpense > 0 && totals.revenue > 0) {
-      for (const p of productStats)
-        map.set(p.productId, adsExpense * (p.totalRevenue / totals.revenue));
+    } else if (adsExpense > 0) {
+      // توزيع احتياطي على إيراد المفرد فقط — الجملة لا تتحمل إعلانات.
+      const retail = productStats.filter((p) => p.channel !== "wholesale");
+      const retailRevenue = retail.reduce((s, p) => s + p.totalRevenue, 0);
+      if (retailRevenue > 0)
+        for (const p of retail) map.set(p.productId, adsExpense * (p.totalRevenue / retailRevenue));
     }
     return map;
-  }, [expenses, adsExpense, productStats, totals.revenue]);
+  }, [expenses, adsExpense, productStats]);
+  /** إعلان الصف: صفوف الجملة صفر دائماً. */
+  const adOf = useCallback(
+    (p: { productId: string; channel?: string }) => (p.channel === "wholesale" ? 0 : adByProduct.get(p.productId) ?? 0),
+    [adByProduct],
+  );
 
   // ── Products: search + sort ──────────────────────────────────────────────
 
   const ranked = useMemo(
     () =>
       [...productStats]
-        .sort((a, b) => (b.totalProfit - (adByProduct.get(b.productId) ?? 0)) - (a.totalProfit - (adByProduct.get(a.productId) ?? 0)))
+        .sort((a, b) => (b.totalProfit - adOf(b)) - (a.totalProfit - adOf(a)))
         .map((p, i) => ({ ...p, rank: i + 1 })),
-    [productStats, adByProduct],
+    [productStats, adOf],
   );
 
   const visibleProducts = useMemo(() => {
@@ -471,7 +489,7 @@ export default function ProfitDashboard({
       {
         label: "أعلى منتج ربحاً بعد الإعلان",
         value: top.name,
-        meta: `${formatCurrency(top.totalProfit - (adByProduct.get(top.productId) ?? 0))} قبل المصاريف العامة`,
+        meta: `${formatCurrency(top.totalProfit - adOf(top))} قبل المصاريف العامة`,
         color: "var(--pa-green)",
       },
       {
@@ -487,7 +505,7 @@ export default function ProfitDashboard({
         color: "var(--pa-blue)",
       },
     ];
-  }, [ranked, realProfit, adByProduct, orderSummary.totalOrderCount]);
+  }, [ranked, realProfit, adOf, orderSummary.totalOrderCount]);
 
   // 13 fixed columns: #, name, qty, returned, revenue, cost, profit,
   // margin, the 4 ad columns, and profit share.
@@ -607,6 +625,35 @@ export default function ProfitDashboard({
           </div>
         )}
 
+        {/* ── مبيعات الجملة — داخلة في الإجماليات، ومعروضة هنا منفصلة مع الذمم ── */}
+        {wholesaleSummary && wholesaleSummary.orders > 0 && (
+          <div className="pa-panel">
+            <div className="pa-panel-title flex items-center justify-between gap-2 flex-wrap">
+              <span>مبيعات الجملة في الفترة ({wholesaleSummary.orders} بيع)</span>
+              <Link href="/admin/wholesale" className="pa-meta underline">صفحة الجملة</Link>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 mt-2">
+              {[
+                { label: "الإيراد (بعد توصيلك)", value: wholesaleSummary.revenue },
+                { label: "كلفة البضاعة", value: wholesaleSummary.cost },
+                { label: "الربح", value: wholesaleSummary.profit, color: wholesaleSummary.profit >= 0 ? "var(--pa-green-value)" : "var(--pa-danger)" },
+                { label: "الهامش", text: wholesaleSummary.revenue > 0 ? `${((wholesaleSummary.profit / wholesaleSummary.revenue) * 100).toFixed(1)}%` : "—" },
+                { label: "ذمم غير محصّلة", value: wholesaleSummary.receivable, color: wholesaleSummary.receivable > 0 ? "var(--pa-danger)" : undefined },
+              ].map((k) => (
+                <div key={k.label} className="pa-detail-item">
+                  <div className="pa-detail-label">{k.label}</div>
+                  <div className="pa-detail-value" style={k.color ? { color: k.color } : undefined}>
+                    {k.text ?? formatCurrency(k.value ?? 0)}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="pa-meta mt-2">
+              الجملة بلا مصاريف إعلانات، وتظهر منتجاتها في الجدول بصفوف منفصلة بشارة «جملة». الذمم جزء من الإيراد لكنها لم تُقبض بعد.
+            </div>
+          </div>
+        )}
+
         {/* ── KPI row 1 + composition ──────────────────────────────────── */}
         <div>
           <div className="pa-section-title">ملخّص الإيرادات والتكاليف</div>
@@ -678,7 +725,7 @@ export default function ProfitDashboard({
               productStats={productStats}
               adByProduct={Array.from(adByProduct).map(
                 ([productId, amount]) => {
-                  const p = productStats.find((x) => x.productId === productId);
+                  const p = productStats.find((x) => x.productId === productId && x.channel !== "wholesale");
                   return { productId, name: p?.name ?? "", amount };
                 },
               )}
@@ -752,7 +799,7 @@ export default function ProfitDashboard({
             <div className="flex flex-col gap-2 mt-2.5">
               {lowMarginProducts.map((p) => (
                 <div
-                  key={p.productId}
+                  key={rowKey(p)}
                   className="flex justify-between text-sm px-8"
                   style={{ color: "var(--pa-text-primary)" }}
                 >
@@ -1135,7 +1182,7 @@ export default function ProfitDashboard({
                 ) : (
                   visibleProducts.map((p) => {
                     const m = marginOf(p);
-                    const adCost = adByProduct.get(p.productId) ?? 0;
+                    const adCost = adOf(p);
                     // مصدر الصرف: مستورد من Meta إن كان للمنتج صفوف AdSpendDaily
                     // في هذه الفترة (expensed المنتج الموجود في importedMap).
                     const adCostSource = importedProductIds.has(p.productId)
@@ -1155,7 +1202,7 @@ export default function ProfitDashboard({
                       totals.profit != 0
                         ? (p.totalProfit / totals.profit) * 100
                         : 0;
-                    const isOpen = expandedId === p.productId;
+                    const isOpen = expandedId === rowKey(p);
                     const rankClass =
                       p.rank === 1
                         ? "pa-rank--gold"
@@ -1165,11 +1212,11 @@ export default function ProfitDashboard({
                             ? "pa-rank--bronze"
                             : "";
                     return (
-                      <Fragment key={p.productId}>
+                      <Fragment key={rowKey(p)}>
                         <tr
                           className={`pa-row ${isOpen ? "pa-row--expanded" : ""}`}
                           onClick={() =>
-                            setExpandedId(isOpen ? null : p.productId)
+                            setExpandedId(isOpen ? null : rowKey(p))
                           }
                         >
                           <td>
@@ -1185,6 +1232,9 @@ export default function ProfitDashboard({
                                 <ChevronLeft className="w-3.5 h-3.5 opacity-60" />
                               )}
                               {p.name}
+                              {p.channel === "wholesale" && (
+                                <span className="pa-badge" style={{ background: "oklch(0.72 0.14 230 / 0.15)", color: "oklch(0.5 0.12 230)" }}>جملة</span>
+                              )}
                             </span>
                           </td>
                           <td>{p.totalQty}</td>
@@ -1295,7 +1345,7 @@ export default function ProfitDashboard({
                                 until={exportContext.to}
                                 product={p}
                                 adCost={adCost}
-                                campaigns={campaignsByProduct?.[p.productId] ?? []}
+                                campaigns={p.channel === "wholesale" ? [] : campaignsByProduct?.[p.productId] ?? []}
                               />
                             </td>
                           </tr>

@@ -498,6 +498,8 @@ async function loadHistory(from: Date, to: Date, minOrders: number, productIds?:
         order: {
           createdAt: { gte: start, lte: end },
           status: { in: [...REVENUE_STATUSES, ...RETURN_STATUSES, ...IN_TRANSIT_STATUSES] },
+          // تاريخ الطلب للاستيراد = مبيعات المفرد (الجملة صفقات متقطعة تشوّه الطلب والتوصيل وCPA).
+          wholesale: null,
         },
       },
       select: { productId: true, orderId: true, qty: true, order: { select: { status: true, createdAt: true } } },
@@ -533,7 +535,7 @@ async function loadHistory(from: Date, to: Date, minOrders: number, productIds?:
   const latestBatch = new Map<string, { cost: number; at: Date }>();
   for (const b of batches) if (!latestBatch.has(b.productId)) latestBatch.set(b.productId, { cost: Number(b.costPrice), at: b.createdAt });
 
-  const statById = new Map(profit.productStats.map((p) => [p.productId, p]));
+  const statById = new Map(profit.productStats.filter((p) => p.channel !== "wholesale").map((p) => [p.productId, p]));
   const adById = new Map(expenses.adByProduct.map((a) => [a.productId, a.amount]));
   const windowDays = Math.round((to.getTime() - from.getTime()) / 86400_000) + 1;
 

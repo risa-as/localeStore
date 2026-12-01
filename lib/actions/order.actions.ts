@@ -713,6 +713,8 @@ function buildOrdersFilter(query: string, status?: string) {
 
   if (status && status !== "all") filter.status = status;
   filter.isArchived = false;
+  // مبيعات الجملة تُدار في /admin/wholesale — لا تُخلط بطلبات المفرد ومدن.
+  filter.wholesale = null;
   return filter;
 }
 
@@ -910,6 +912,8 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${order.id}::uuid FOR UPDATE`;
       const locked = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { orderitems: true } });
+      if (await tx.wholesaleOrder.findUnique({ where: { orderId: order.id }, select: { orderId: true } }))
+        throw new Error("هذا بيع جملة — عدّله أو احذفه من صفحة الجملة");
       // الإضافات جزء من قيمة الطلب — قبل التعديل (لحساب الخصم) وبعده (حذف منتج يحذف إضافاته).
       const addonsBefore = await orderAddonsRevenue(tx, order.id);
       const existingItems = new Map(locked.orderitems.map(item => [item.productId, item]));
@@ -1506,6 +1510,8 @@ export async function getOrderProfitStats({
             addons: { select: { price: true, costPrice: true, qty: true } },
           },
         },
+        // بيع جملة؟ (صف منفصل، بلا إعلانات، ومدفوعاته للذمم)
+        wholesale: { select: { payments: { select: { amount: true } } } },
       },
     }),
     prisma.order.findMany({
@@ -1554,8 +1560,11 @@ export async function getOrderProfitStats({
       totalProfit: number;
       orderCount: number;
       returnedQty: number;
+      channel: "retail" | "wholesale";
     }
   >();
+  // ملخص الجملة: لا يدخل في عدّ الطلبات وتكلفة التوصيل حسب المحافظة ولا في الإعلانات.
+  const wholesaleSummary = { orders: 0, revenue: 0, cost: 0, profit: 0, receivable: 0 };
 
   let totalGrossRevenue = 0; // sum(Order.totalPrice)
   let totalActualShippingCost = 0; // sum(Order.actualShippingCost)
@@ -1592,9 +1601,14 @@ export async function getOrderProfitStats({
     const orderItems = order.orderitems;
     const isBaghdad = order.governorate === "Baghdad";
     const actualShipping = Number(order.actualShippingCost);
+    const channel = order.wholesale ? "wholesale" as const : "retail" as const;
     let orderProfit = 0;
 
-    if (isBaghdad) {
+    if (channel === "wholesale") {
+      wholesaleSummary.orders++;
+      const paid = order.wholesale!.payments.reduce((s, p) => s + Number(p.amount), 0);
+      wholesaleSummary.receivable += Math.max(0, Number(order.totalPrice) - paid);
+    } else if (isBaghdad) {
       baghdadOrderCount++;
       baghdadActualShippingCost += actualShipping;
     } else {
@@ -1654,16 +1668,23 @@ export async function getOrderProfitStats({
 
       const profit = revenue - cost;
       orderProfit += profit;
+      if (channel === "wholesale") {
+        wholesaleSummary.revenue += revenue;
+        wholesaleSummary.cost += cost;
+        wholesaleSummary.profit += profit;
+      }
 
-      if (statsMap.has(item.productId)) {
-        const stats = statsMap.get(item.productId)!;
+      // الجملة صف مستقل لكل منتج حتى لا تُخفِّف كلفة الإعلان للقطعة في صف المفرد.
+      const statKey = channel === "wholesale" ? `${item.productId}:wholesale` : item.productId;
+      if (statsMap.has(statKey)) {
+        const stats = statsMap.get(statKey)!;
         stats.totalQty += item.qty;
         stats.totalRevenue += revenue;
         stats.totalCost += cost;
         stats.totalProfit += profit;
         stats.orderCount += 1;
       } else {
-        statsMap.set(item.productId, {
+        statsMap.set(statKey, {
           productId: item.productId,
           name: item.name,
           totalQty: item.qty,
@@ -1672,6 +1693,7 @@ export async function getOrderProfitStats({
           totalProfit: profit,
           orderCount: 1,
           returnedQty: 0,
+          channel,
         });
       }
     }
@@ -1700,6 +1722,7 @@ export async function getOrderProfitStats({
         totalProfit: 0,
         orderCount: 0,
         returnedQty,
+        channel: "retail",
       });
     }
   }
@@ -1708,9 +1731,11 @@ export async function getOrderProfitStats({
     (a, b) => b.totalProfit - a.totalProfit,
   );
 
+  // عدد طلبات المفرد ومتوسطها — الجملة منفصلة في wholesaleSummary.
   const totalOrderCount = baghdadOrderCount + othersOrderCount;
+  const retailGrossRevenue = totalGrossRevenue - orders.filter((o) => o.wholesale).reduce((s, o) => s + Number(o.totalPrice), 0);
   const avgOrderValue =
-    totalOrderCount > 0 ? totalGrossRevenue / totalOrderCount : 0;
+    totalOrderCount > 0 ? retailGrossRevenue / totalOrderCount : 0;
 
   // Walk every calendar day in the range so the chart has no gaps — days with no
   // orders must render as zero, not be skipped (which would distort the x-axis).
@@ -1751,6 +1776,7 @@ export async function getOrderProfitStats({
       baghdadActualShippingCost,
       othersActualShippingCost,
     },
+    wholesaleSummary,
   };
 }
 

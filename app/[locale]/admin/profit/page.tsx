@@ -93,6 +93,7 @@ const ProfitPage = async (props: {
     orderSummary,
     fefoActive,
     fefoFallbackQty,
+    wholesaleSummary,
   } = current;
 
   // Previous period, net of that period's own expenses, so the comparison is
@@ -166,6 +167,7 @@ const ProfitPage = async (props: {
         campaignsByProduct={campaignsByProduct}
         comparison={comparison}
         inconsistentOrders={inconsistentOrders}
+        wholesaleSummary={wholesaleSummary}
         exportContext={{
           from: fromLabel,
           to: toLabel,

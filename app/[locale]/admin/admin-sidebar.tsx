@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
-  BadgePercent, ChartColumn, ChevronDown, ClipboardList, Inbox, KeyRound, Layers, LayoutDashboard,
+  BadgePercent, ChartColumn, ChevronDown, ClipboardList, Handshake, Inbox, KeyRound, Layers, LayoutDashboard,
   ListChecks, Megaphone, Menu as MenuIcon, MessageSquareText, Package, PanelRightClose, PanelRightOpen,
   ReceiptText, Settings, Ship, Tags, TrendingUp, Truck, UsersRound, type LucideIcon,
 } from "lucide-react";
@@ -25,6 +25,7 @@ function useGroups(role?: string): NavGroup[] {
     { id: "sales", title: "المبيعات والطلبات", links: [
       { title: t("orders"), href: "/admin/orders", icon: ClipboardList },
       { title: "المتابعة", href: "/admin/follow-up", icon: ListChecks },
+      { title: "بيع الجملة", href: "/admin/wholesale", icon: Handshake, adminOnly: true },
     ] },
     { id: "customers", title: "التواصل مع الزبائن", links: [
       { title: t("chats"), href: "/admin/chats", icon: MessageSquareText },

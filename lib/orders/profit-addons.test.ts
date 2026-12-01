@@ -42,3 +42,32 @@ it("counts add-on revenue and cost in the product's profit and keeps the order c
   expect(p.totalProfit).toBeCloseTo(19);
   expect(stats.inconsistentOrders).toEqual([]); // الإجمالي = المنتج + الإضافات + التوصيل
 });
+
+it("keeps a wholesale sale in its own row, out of retail order counts, with its receivable", async () => {
+  const retail = {
+    id: "r1", createdAt: new Date("2026-11-10T10:00:00Z"), totalPrice: 32, manualDiscount: 0,
+    shippingPrice: 5, actualShippingCost: 4, governorate: "Baghdad", wholesale: null,
+    orderitems: [{ productId: PID, name: "كبّاسة", qty: 1, price: 27, costPrice: 8, costTotal: 8, lineTotal: 27, shippingPrice: 5, addons: [] }],
+  };
+  // 50 قطعة × 20 = 1000، خصم 10 → 990، توصيلك 5، كلفة فعلية 400، مدفوع 600.
+  const wholesale = {
+    id: "w1", createdAt: new Date("2026-11-11T10:00:00Z"), totalPrice: 990, manualDiscount: 10,
+    shippingPrice: 0, actualShippingCost: 5, governorate: "Basra",
+    wholesale: { payments: [{ amount: 600 }] },
+    orderitems: [{ productId: PID, name: "كبّاسة", qty: 50, price: 20, costPrice: 8, costTotal: 400, lineTotal: 1000, shippingPrice: 0, addons: [] }],
+  };
+  jest.mocked(prisma.order.findMany as jest.Mock).mockResolvedValueOnce([retail, wholesale]).mockResolvedValueOnce([]);
+  const stats = await getOrderProfitStats({ from: new Date("2026-11-01T12:00:00Z"), to: new Date("2026-11-30T12:00:00Z") });
+  const rows = stats.productStats.filter((s) => s.productId === PID);
+  expect(rows.map((r) => r.channel).sort()).toEqual(["retail", "wholesale"]);
+  const w = rows.find((r) => r.channel === "wholesale")!;
+  expect(w.totalQty).toBe(50);
+  expect(w.totalRevenue).toBeCloseTo(985); // 990 − 5 توصيلك
+  expect(w.totalProfit).toBeCloseTo(585);
+  expect(stats.inconsistentOrders).toEqual([]); // الخصم مسجّل فيتطابق الإجمالي
+  expect(stats.orderSummary.totalOrderCount).toBe(1); // المفرد فقط
+  expect(stats.orderSummary.othersOrderCount).toBe(0); // طلب الجملة في البصرة لا يُعدّ
+  expect(stats.orderSummary.avgOrderValue).toBe(32);
+  expect(stats.wholesaleSummary).toMatchObject({ orders: 1, receivable: 390 });
+  expect(stats.wholesaleSummary.profit).toBeCloseTo(585);
+});

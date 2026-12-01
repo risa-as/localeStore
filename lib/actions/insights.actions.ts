@@ -249,6 +249,8 @@ async function loadProductOrders(
         status: { in: [...REAL_ORDER_STATUSES] },
         isArchived: false,
         createdAt: { ...(from ? { gte: from } : {}), lt: to },
+        // بيع الجملة ليس من الإعلانات — لا يُعدّ في «طلبات فعلية» ولا في المطابقة.
+        wholesale: null,
       },
     },
     select: { productId: true, orderId: true, order: { select: { status: true, createdAt: true } } },
