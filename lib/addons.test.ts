@@ -1,4 +1,4 @@
-import { addonsTotals, getAddonRemaining, resolveAddonSelection, syncProductAddons } from "./addons";
+import { addonsTotals, getAddonRemaining, resolveAddonSelection, restockedAddonCost, syncProductAddons } from "./addons";
 
 jest.mock("@/db/prisma", () => ({ prisma: {} }));
 
@@ -64,3 +64,16 @@ describe("getAddonRemaining", () => {
   });
 });
 
+
+describe("restockedAddonCost", () => {
+  it("averages what is left with the new delivery", () => {
+    // 10 left at 2, 30 new at 3 → (20 + 90) / 40 = 2.75
+    expect(restockedAddonCost(10, 2, 30, 3)).toBe(2.75);
+  });
+  it("uses the new cost when nothing is left", () => {
+    expect(restockedAddonCost(0, 2, 30, 3)).toBe(3);
+  });
+  it("treats an oversold (negative) balance as empty", () => {
+    expect(restockedAddonCost(-1, 2, 50, 4)).toBe(4);
+  });
+});

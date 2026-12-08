@@ -16,24 +16,30 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/db/prisma";
 import type { Product } from "@/types";
 import { getAddonRemaining } from "@/lib/addons";
+import AddonRestockButton, { type RestockAddon } from "@/components/admin/addon-restock-button";
+
+type AddonStockRow = RestockAddon & { isActive: boolean };
 
 /** كل الإضافات مع المتبقي، مجمّعة حسب المنتج — غير حاجز (قاعدة بلا جداول الإضافات). */
 async function loadAddonStock() {
   try {
     const addons = await prisma.productAddon.findMany({
-      select: { id: true, productId: true, name: true, stock: true, isActive: true },
+      select: { id: true, productId: true, name: true, stock: true, isActive: true, costPrice: true, price: true },
       orderBy: { sortOrder: "asc" },
     });
     const remaining = await getAddonRemaining(addons);
-    const byProduct = new Map<string, { id: string; name: string; remaining: number; isActive: boolean }[]>();
+    const byProduct = new Map<string, AddonStockRow[]>();
     for (const a of addons) {
       const list = byProduct.get(a.productId) ?? [];
-      list.push({ id: a.id, name: a.name, remaining: remaining.get(a.id) ?? a.stock, isActive: a.isActive });
+      list.push({
+        id: a.id, name: a.name, remaining: remaining.get(a.id) ?? a.stock, isActive: a.isActive,
+        costPrice: Number(a.costPrice), price: Number(a.price),
+      });
       byProduct.set(a.productId, list);
     }
     return byProduct;
   } catch {
-    return new Map<string, { id: string; name: string; remaining: number; isActive: boolean }[]>();
+    return new Map<string, AddonStockRow[]>();
   }
 }
 
@@ -228,6 +234,7 @@ const AdminProductsPage = async (props: {
                                   <b className={a.remaining <= 0 ? "text-red-700 dark:text-red-400" : a.remaining <= 5 ? "text-amber-700 dark:text-amber-400" : "text-foreground"}>
                                     {a.remaining <= 0 ? (a.remaining < 0 ? `نفدت (${numberLabel(a.remaining)})` : "نفدت") : numberLabel(a.remaining)}
                                   </b>
+                                  <AddonRestockButton addon={a} productName={product.name} />
                                 </span>
                               ))}
                             </span>
