@@ -890,10 +890,15 @@ export async function searchOrderProducts(query: string) {
   }));
 }
 
-/** إضافات منتجات الطلب التي يمكن إلحاقها من شاشة التعديل. */
-export async function getOrderAddonOptions(productIds: string[]) {
+/** إضافات منتجات الطلب وألوانها — لشاشة التعديل. */
+export async function getOrderItemOptions(productIds: string[]) {
   await requireStaff();
-  return Object.fromEntries(await loadAddonOptions(z.array(z.string().uuid()).max(100).parse(productIds)));
+  const ids = z.array(z.string().uuid()).max(100).parse(productIds);
+  const [addons, products] = await Promise.all([
+    loadAddonOptions(ids),
+    prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, colors: true } }),
+  ]);
+  return Object.fromEntries(products.map((p) => [p.id, { colors: p.colors, addons: addons.get(p.id) ?? [] }]));
 }
 
 // Update Order
@@ -988,6 +993,16 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
           const existing = existingItems.get(item.productId);
           if (!existing) throw new Error("تغيّرت أصناف الطلب. أعد فتحه قبل حفظ التعديل.");
           if (existing.qty === item.qty) continue;
+          // بند «إضافات فقط» سُجّل بلا لون: إعادة المنتج نفسه تتطلب اختيار لونه.
+          let selectedColor = existing.selectedColor;
+          if (existing.qty === 0 && item.qty > 0 && !selectedColor) {
+            const product = await tx.product.findUnique({ where: { id: item.productId }, select: { colors: true } });
+            if (product?.colors.length) {
+              if (!item.selectedColor || !product.colors.includes(item.selectedColor))
+                throw new Error(`اختر لوناً متاحاً للمنتج «${existing.name}».`);
+              selectedColor = item.selectedColor;
+            }
+          }
           await tx.orderItem.update({
             where: {
               orderId_productId: {
@@ -995,7 +1010,7 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
                 productId: item.productId,
               },
             },
-            data: { qty: item.qty, lineTotal: computeLineTotal({ quantity: item.qty, unitPrice: Number(existing.price), offers: existing.offersSnapshot }) },
+            data: { qty: item.qty, selectedColor, lineTotal: computeLineTotal({ quantity: item.qty, unitPrice: Number(existing.price), offers: existing.offersSnapshot }) },
           });
         }
       }

@@ -114,6 +114,7 @@ describe("add-ons in the order editor", () => {
         create: jest.fn(({ data }: { data: Row }) => rows.push(data)),
       },
       productAddon: { findMany: jest.fn().mockResolvedValue([{ id: addonId, name: "قفازات", price: 2, costPrice: 1, isActive: true }]) },
+      product: { findUnique: jest.fn().mockResolvedValue({ colors: ["أسود", "أبيض"] }) },
       wholesaleOrder: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     (prisma.$transaction as unknown as jest.Mock).mockImplementationOnce((work: (t: typeof tx) => Promise<unknown>) => work(tx));
@@ -144,6 +145,16 @@ describe("add-ons in the order editor", () => {
     expect(await edit({ orderItems: [{ productId: currentId, qty: 0 }] })).toMatchObject({ success: true });
     expect(item).toMatchObject({ qty: 0, lineTotal: 0 });
     expect(saved(tx)).toMatchObject({ totalPrice: 12, quantity: 0 });
+  });
+
+  it("asks for a colour when the product is put back on an add-ons-only line", async () => {
+    let { tx, item } = orderWithAddons([packs()], 12, 0);
+    expect(await edit({ orderItems: [{ productId: currentId, qty: 1 }] })).toMatchObject({ success: false, message: expect.stringContaining("اختر لوناً") });
+    expect(tx.order.update).not.toHaveBeenCalled();
+    ({ tx, item } = orderWithAddons([packs()], 12, 0));
+    expect(await edit({ orderItems: [{ productId: currentId, qty: 1, selectedColor: "أبيض" }] })).toMatchObject({ success: true });
+    expect(item).toMatchObject({ qty: 1, selectedColor: "أبيض" });
+    expect(saved(tx).totalPrice).toBe(39);
   });
 
   it("refuses a line with neither units nor add-ons, and a stale add-on row", async () => {

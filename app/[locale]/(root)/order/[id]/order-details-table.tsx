@@ -1,4 +1,5 @@
 "use client";
+import { orderPieces } from "@/lib/orders/order-lines";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDateTime, formatId } from "@/lib/utils";
@@ -159,7 +160,7 @@ const OrderDetailsTable = ({
               <div className="space-y-2.5 text-base">
                 <div className="flex justify-between text-muted-foreground">
                   <span>عدد القطع</span>
-                  <span className="font-semibold text-foreground">{quantity}</span>
+                  <span className="font-semibold text-foreground">{quantity || orderPieces(orderitems)}</span>
                 </div>
                 <div className="flex justify-between border-t-2 pt-3 font-extrabold text-lg">
                   <span>الإجمالي</span>

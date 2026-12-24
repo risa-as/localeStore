@@ -24,7 +24,7 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import OrderItemAddons, { type AddonOption, type DraftAddon } from "@/components/admin/order-item-addons";
-import { getOrderAddonOptions, searchOrderProducts, updateOrder } from "@/lib/actions/order.actions";
+import { getOrderItemOptions, searchOrderProducts, updateOrder } from "@/lib/actions/order.actions";
 import { updateOrderSchema } from "@/lib/validators";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Plus, Search, Trash2 } from "lucide-react";
@@ -69,13 +69,13 @@ export default function UpdateOrderForm({
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<CatalogProduct[] | null>(null);
     const [isSearching, startSearch] = useTransition();
-    const [addonOptions, setAddonOptions] = useState<Record<string, AddonOption[]>>({});
+    const [itemOptions, setItemOptions] = useState<Record<string, { colors: string[]; addons: AddonOption[] }>>({});
     const itemIds = items.map(item => item.productId).sort().join(",");
     useEffect(() => {
         if (!itemIds) return;
         let active = true;
         // غير حاجز: تعذّر الجلب يُخفي أزرار الإلحاق فقط، ويبقى تعديل الإضافات المحفوظة.
-        getOrderAddonOptions(itemIds.split(",")).then(options => { if (active) setAddonOptions(options); }).catch(() => {});
+        getOrderItemOptions(itemIds.split(",")).then(options => { if (active) setItemOptions(options); }).catch(() => {});
         return () => { active = false; };
     }, [itemIds]);
     const addonsSum = (item: DraftItem) => (item.addons ?? []).reduce((s, a) => s + Number(a.price) * a.qty, 0);
@@ -146,7 +146,14 @@ export default function UpdateOrderForm({
 
     const removedIds = initialItems.filter(item => !items.some(line => line.productId === item.productId))
         .map(item => item.productId);
-    const missingColor = items.some(item => item.qty > 0 && item.catalog?.colors.length && !item.selectedColor);
+    // اللون يُختار للمنتج المضاف الآن، ولبند كان «إضافات فقط» بلا لون ثم أُعيد منتجه.
+    const colorsFor = (item: DraftItem): string[] => {
+        if (item.qty === 0) return [];
+        if (item.catalog) return item.catalog.colors;
+        const initial = initialItems.find(line => line.productId === item.productId);
+        return initial?.qty === 0 && !initial.selectedColor ? itemOptions[item.productId]?.colors ?? [] : [];
+    };
+    const missingColor = items.some(item => colorsFor(item).length && !item.selectedColor);
     const emptyLine = items.some(item => item.qty === 0 && !item.addons?.length);
 
     const onSubmit = (values: Order) => {
@@ -154,7 +161,7 @@ export default function UpdateOrderForm({
         startTransition(async () => {
             const orderItems = items.filter(item => !item.catalog &&
                 initialItems.find(initial => initial.productId === item.productId)?.qty !== item.qty)
-                .map(({ productId, qty }) => ({ productId, qty }));
+                .map(({ productId, qty, selectedColor }) => ({ productId, qty, selectedColor }));
             const addedOrderItems = items.filter(item => item.catalog)
                 .map(({ productId, qty, selectedColor }) => ({ productId, qty, selectedColor }));
             // إضافات المنتجات المحذوفة تُحذف معها في الخادم.
@@ -303,7 +310,7 @@ export default function UpdateOrderForm({
                                             {formatCurrency(item.lineTotal ?? item.price * item.qty)}
                                         </p>}
                                     </div>
-                                    {item.qty > 0 && !!item.catalog?.colors.length && (
+                                    {colorsFor(item).length > 0 && (
                                         <Select value={item.selectedColor ?? ""} disabled={isPending}
                                             onValueChange={selectedColor => setItems(lines => lines.map(line =>
                                                 line.productId === item.productId ? { ...line, selectedColor } : line))}>
@@ -311,7 +318,7 @@ export default function UpdateOrderForm({
                                                 <SelectValue placeholder={tItems("color")} />
                                             </SelectTrigger>
                                             <SelectContent>
-                                                {item.catalog.colors.map(color => <SelectItem key={color} value={color}>{color}</SelectItem>)}
+                                                {colorsFor(item).map(color => <SelectItem key={color} value={color}>{color}</SelectItem>)}
                                             </SelectContent>
                                         </Select>
                                     )}
@@ -339,7 +346,7 @@ export default function UpdateOrderForm({
                                     </Button>
                                     <OrderItemAddons
                                         addons={item.addons ?? []}
-                                        options={addonOptions[item.productId] ?? []}
+                                        options={itemOptions[item.productId]?.addons ?? []}
                                         addonsOnly={item.qty === 0}
                                         disabled={isPending}
                                         onChange={addons => handleAddonsChange(item, addons)}

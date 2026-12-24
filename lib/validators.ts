@@ -164,7 +164,9 @@ export const updateOrderSchema = insertOrderSchema.extend({
   actualShippingCost: currency,
   deliveryTrackingId: z.string().optional().nullable(),
   orderItems: z
-    .array(z.object({ productId: z.string(), qty: z.number().int().nonnegative() }))
+    .array(z.object({ productId: z.string(), qty: z.number().int().nonnegative(),
+      /** يلزم عند إعادة منتج ذي ألوان كان «إضافات فقط». */
+      selectedColor: z.string().nullish() }))
     .optional(),
   /** تعديل إضافات محفوظة في الطلب (صفر = حذف). */
   addonUpdates: z.array(z.object({ id: z.string().uuid(), qty: z.number().int().min(0).max(99) })).optional(),
