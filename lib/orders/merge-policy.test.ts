@@ -1,6 +1,8 @@
 import {
+  addonQtyNote,
   appendNote,
   baghdadStamp,
+  decideAddonMerge,
   decideItemMerge,
   decideShippingUpdate,
   differentAddressNote,
@@ -98,5 +100,30 @@ describe("notes", () => {
   it("does not repeat an identical note", () => {
     const note = duplicateNote("منتج", 1, now);
     expect(appendNote(note, note)).toBe(note);
+  });
+});
+
+describe("decideAddonMerge", () => {
+  const pack = { addonId: "a1", name: "باكيت شناطات", qty: 2 };
+
+  it("adds nothing when the same order is sent again", () => {
+    expect(decideAddonMerge([pack], [pack])).toEqual({ append: [], differentQty: [] });
+  });
+
+  it("adds an add-on the order does not have", () => {
+    const other = { addonId: "a2", name: "قفازات", qty: 1 };
+    expect(decideAddonMerge([pack], [pack, other])).toEqual({ append: [other], differentQty: [] });
+    expect(decideAddonMerge([], [pack]).append).toEqual([pack]);
+  });
+
+  it("reports a different count without changing it", () => {
+    const { append, differentQty } = decideAddonMerge([pack], [{ ...pack, qty: 3 }]);
+    expect(append).toEqual([]);
+    expect(differentQty).toEqual([{ name: pack.name, existingQty: 2, requestedQty: 3 }]);
+    expect(addonQtyNote(differentQty[0])).toContain("مطلوبة ×3 والمسجَّل ×2");
+  });
+
+  it("matches by name when the add-on was deleted from the product", () => {
+    expect(decideAddonMerge([{ ...pack, addonId: null }], [pack]).append).toEqual([]);
   });
 });

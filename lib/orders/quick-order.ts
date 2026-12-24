@@ -2,7 +2,7 @@ import { prisma } from "@/db/prisma";
 import { insertOrderSchema } from "@/lib/validators";
 import { computeItemsPriceTotal, computeOrderPricing } from "@/lib/pricing";
 import { reserveOrderStock } from "./reservations";
-import { appendNote, decideItemMerge, decideShippingUpdate, differentAddressNote, duplicateNote } from "./merge-policy";
+import { addonQtyNote, appendNote, decideAddonMerge, decideItemMerge, decideShippingUpdate, differentAddressNote, duplicateNote } from "./merge-policy";
 import { sendOrderConfirmation } from "@/lib/whatsapp";
 import { orderAddonsRevenue, resolveAddonSelection } from "@/lib/addons";
 import { quickOrderCustomerSchema, quickOrderLinesSchema, type QuickOrderCustomer, type QuickOrderLine } from "./quick-order-input";
@@ -49,7 +49,7 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
     }
     const recent = await tx.order.findFirst({
       where: { phoneNumber: data.phoneNumber, status: "home", isArchived: false, createdAt: { gte: new Date(Date.now() - 18 * 3600000) } },
-      orderBy: { createdAt: "desc" }, include: { orderitems: true },
+      orderBy: { createdAt: "desc" }, include: { orderitems: { include: { addons: true } } },
     });
     const canMerge = recent ? await options.canMerge(recent) : false;
     // Lock before inserting FK-backed items, so concurrent checkouts do not
@@ -93,7 +93,14 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
         notes = appendNote(notes, duplicateNote(item.name, item.qty));
         return false;
       });
-      // منتج مكرر لكن مع إضافات جديدة: تُلحق الإضافات ببند المنتج الموجود بدل أن تضيع.
+      // منتج مكرر: الإضافات غير الموجودة في الطلب تُلحق ببنده، والموجودة لا يُجمع عددها —
+      // الزبون الذي يعيد إرسال الطلب نفسه كان يُحاسَب على إضافاته مرة عن كل إرسال.
+      for (const item of requestedItems.filter(item => !additions.includes(item))) {
+        const current = recent.orderitems.find(existing => existing.productId === item.productId)?.addons ?? [];
+        const merge = decideAddonMerge(current, addonsByProduct.get(item.productId) ?? []);
+        addonsByProduct.set(item.productId, merge.append);
+        for (const addon of merge.differentQty) notes = appendNote(notes, addonQtyNote(addon));
+      }
       const addonOnly = requestedItems.filter(item => !additions.includes(item) && (addonsByProduct.get(item.productId)?.length ?? 0) > 0);
       await createAddons(recent.id, addonOnly.map(item => item.productId));
       for (const item of addonOnly) notes = appendNote(notes, `أُضيفت إضافات لـ«${item.name}» في طلب لاحق`);

@@ -33,6 +33,28 @@ export function decideItemMerge(
   return { kind: "duplicate", existingQty, requestedQty };
 }
 
+/** إضافة موجودة في الطلب القائم أو قادمة في الطلب المُعاد. */
+type AddonLine = { addonId: string | null; name: string; qty: number };
+
+/**
+ * إضافات طلب مُعاد — نفس قاعدة المنتجات: **لا تُجمَع كمية الإضافة نفسها**.
+ * الجديدة فقط تُضاف؛ والمكرّرة بعدد مختلف تُذكر للتأكيد الهاتفي بلا تغيير العدد.
+ */
+export function decideAddonMerge<T extends AddonLine>(existing: AddonLine[], incoming: T[]) {
+  const append: T[] = [];
+  const differentQty: { name: string; existingQty: number; requestedQty: number }[] = [];
+  for (const addon of incoming) {
+    const same = existing.filter((e) => (e.addonId ? e.addonId === addon.addonId : e.name === addon.name));
+    if (!same.length) {
+      append.push(addon);
+      continue;
+    }
+    const existingQty = same.reduce((sum, e) => sum + e.qty, 0);
+    if (existingQty !== addon.qty) differentQty.push({ name: addon.name, existingQty, requestedQty: addon.qty });
+  }
+  return { append, differentQty };
+}
+
 /** بيانات التوصيل التي قد تُستبدل على الطلب القائم عند الدمج. */
 export type ShippingInfo = {
   fullName: string;
@@ -80,6 +102,14 @@ export function duplicateNote(
   now: Date = new Date(),
 ): string {
   return `⚠️ طلب مكرّر ${baghdadStamp(now)}: أعاد الزبون طلب «${productName}» (كمية مطلوبة: ${requestedQty}) — لم تُزَد الكمية. أكّد الكمية معه قبل الإرسال.`;
+}
+
+/** ملاحظة إضافة أُعيد طلبها بعدد مختلف — العدد المسجَّل لا يتغيّر. */
+export function addonQtyNote(
+  addon: { name: string; existingQty: number; requestedQty: number },
+  now: Date = new Date(),
+): string {
+  return `⚠️ إضافة مكرّرة ${baghdadStamp(now)}: «${addon.name}» مطلوبة ×${addon.requestedQty} والمسجَّل ×${addon.existingQty} — لم يُغيَّر العدد. أكّده مع الزبون قبل الإرسال.`;
 }
 
 /** ملاحظة اختلاف وجهة التوصيل عن الطلب القائم. */

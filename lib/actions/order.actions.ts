@@ -355,7 +355,9 @@ export async function createOrder(data: z.infer<typeof insertOrderSchema>) {
               )
             : 0;
 
-        const newTotalPrice = newItemsPrice + newShippingPrice;
+        // إضافات الطلب القائم جزء من إجماليه — إعادة الحساب بدونها تُسقط سعرها.
+        const newAddonsPrice = await orderAddonsRevenue(tx, recentOrder.id);
+        const newTotalPrice = newItemsPrice + newAddonsPrice + newShippingPrice;
         const newQuantity = updatedItems.reduce(
           (acc, item) => acc + item.qty,
           0,
