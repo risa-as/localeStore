@@ -1,6 +1,7 @@
 "use server";
 import { submitQuickOrder } from "@/lib/orders/quick-order";
 import { addonsTotals, applyOrderAddonEdits, loadAddonOptions, markAddonStock, orderAddonsRevenue } from "@/lib/addons";
+import { itemMoney, itemRawValue } from "@/lib/orders/profit-breakdown";
 import { isAddonsOnly, orderLines, orderLinesText, orderPieces } from "@/lib/orders/order-lines";
 import { buildDeliveryNotes } from "@/lib/delivery/notes";
 import { reserveOrderStock } from "@/lib/orders/reservations";
@@ -1666,9 +1667,7 @@ export async function getOrderProfitStats({
 
     // Distribute proportionally among items (handles multi-product + bundle discounts)
     // قيمة البند = سعر المنتج (بعد العروض) + إضافاته — الإضافات تُنسب لمنتجها.
-    const itemRaw = (i: (typeof orderItems)[number]) =>
-      Number(i.lineTotal ?? Number(i.price) * i.qty) + addonsTotals(i.addons).revenue;
-    const rawItemsTotal = orderItems.reduce((sum, i) => sum + itemRaw(i), 0);
+    const rawItemsTotal = orderItems.reduce((sum, i) => sum + itemRawValue(i), 0);
 
     // Flag orders that do not add up. Tolerance is 1 IQD (values are stored in
     // thousands), which is well below any real rounding.
@@ -1686,11 +1685,8 @@ export async function getOrderProfitStats({
     }
 
     for (const item of orderItems) {
-      const rawRevenue = itemRaw(item);
-      const revenue =
-        rawItemsTotal > 0
-          ? (rawRevenue / rawItemsTotal) * orderNetRevenue
-          : rawRevenue;
+      const { collected, delivery } = itemMoney(order, orderItems, item);
+      const revenue = collected - delivery;
 
       // Default to the frozen snapshot cost; override with FEFO when available.
       let cost = Number(item.costTotal ?? Number(item.costPrice) * item.qty);

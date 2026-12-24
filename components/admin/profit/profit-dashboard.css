@@ -708,14 +708,6 @@
   padding-top: 14px;
   text-align: right;
 }
-.pa-pd-top {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 12px;
-}
-@media (max-width: 900px) {
-  .pa-pd-top { grid-template-columns: minmax(0, 1fr); }
-}
 .pa-pd-card {
   background: var(--pa-bg-panel);
   border: 1px solid var(--pa-border);
@@ -752,38 +744,11 @@
   background: var(--pa-green-soft);
   color: var(--pa-green-badge-text);
 }
-.pa-pd-units {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 10px;
-}
-.pa-pd-unit {
-  background: var(--pa-bg-page);
-  border: 1px solid var(--pa-border);
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-.pa-pd-unit-val {
-  font-size: 16px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 .pa-pd-hint {
   font-size: 10.5px;
   color: var(--pa-text-muted);
   margin-top: 2px;
 }
-.pa-pd-split { margin-top: 12px; }
-.pa-pd-split-bar {
-  display: flex;
-  height: 8px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--pa-grid-line);
-  gap: 2px;
-}
-.pa-pd-split-bar > span { height: 100%; }
 .pa-pd-legend {
   display: flex;
   flex-wrap: wrap;
@@ -795,101 +760,6 @@
 .pa-pd-leg { display: inline-flex; align-items: center; gap: 5px; }
 .pa-pd-leg i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .pa-pd-leg b { color: var(--pa-text-primary); font-variant-numeric: tabular-nums; }
-.pa-pd-qty {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.pa-pd-big {
-  font-size: 22px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: var(--pa-text-primary);
-}
-.pa-pd-rate { margin-top: 12px; }
-.pa-pd-rate-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--pa-text-secondary);
-  margin-bottom: 6px;
-}
-.pa-pd-track {
-  display: block;
-  position: relative;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--pa-grid-line);
-  overflow: hidden;
-  flex: 1;
-}
-.pa-pd-track > span {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  border-radius: 999px;
-}
-.pa-pd-camps { display: flex; flex-direction: column; }
-.pa-pd-camp {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 56px 110px minmax(90px, 150px) 110px;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 4px;
-  font-size: 12px;
-  border-bottom: 1px solid var(--pa-grid-line);
-}
-.pa-pd-camp:last-child { border-bottom: 0; }
-.pa-pd-camp:not(.pa-pd-camp--head):hover { background: var(--pa-row-alt); }
-.pa-pd-camp--head {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--pa-text-muted);
-  padding-top: 0;
-}
-.pa-pd-idx {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--pa-bg-page);
-  border: 1px solid var(--pa-border);
-  color: var(--pa-text-secondary);
-}
-.pa-pd-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  color: var(--pa-text-primary);
-}
-.pa-pd-days { color: var(--pa-text-secondary); white-space: nowrap; }
-.pa-pd-share { display: flex; align-items: center; gap: 8px; }
-.pa-pd-share-num {
-  font-size: 11px;
-  color: var(--pa-text-secondary);
-  min-width: 30px;
-  font-variant-numeric: tabular-nums;
-}
-.pa-pd-amount {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: left;
-  color: var(--pa-text-primary);
-}
-@media (max-width: 640px) {
-  .pa-pd-camp { grid-template-columns: 24px minmax(0, 1fr) 96px; }
-  .pa-pd-camp { grid-template-columns: 24px minmax(0, 1fr) 72px 96px; }
-  .pa-pd-camp > .pa-pd-days,
-  .pa-pd-camp > .pa-pd-share,
-  .pa-pd-camp--head > :nth-child(3),
-  .pa-pd-camp--head > :nth-child(5) { display: none; }
-}
 .pa-pd-note {
   font-size: 11px;
   color: var(--pa-text-muted);
@@ -941,52 +811,120 @@
   color: var(--pa-text-muted);
 }
 
-/* سطر المطابقة أعلى قائمة الحملات */
-.pa-pd-recon {
+/* سلسلة الربح: من سعر الطلبات إلى الصافي */
+.pa-pd-chain {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 22px;
 }
-@media (max-width: 700px) {
-  .pa-pd-recon { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-.pa-pd-recon-item {
+.pa-pd-step {
+  position: relative;
   background: var(--pa-bg-page);
   border: 1px solid var(--pa-border);
   border-radius: 10px;
   padding: 10px 12px;
-  min-height: 64px;
 }
-.pa-pd-recon-item--strong {
-  border-color: var(--pa-green);
-  background: var(--pa-green-soft);
+.pa-pd-step--strong { border-color: var(--pa-green); background: var(--pa-green-soft); }
+.pa-pd-step-sign {
+  position: absolute;
+  inset-inline-start: -17px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--pa-text-secondary);
 }
-.pa-pd-recon-val {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 20px;
+.pa-pd-step-val {
+  font-size: 16px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: var(--pa-text-primary);
 }
-.pa-pd-recon-pct {
+.pa-pd-avgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--pa-text-secondary);
+}
+.pa-pd-avgs b { color: var(--pa-text-primary); font-variant-numeric: tabular-nums; }
+
+/* جداول التفاصيل (حملات، إضافات، طلبات) */
+.pa-pd-scroll { overflow-x: auto; }
+.pa-pd-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pa-pd-table th,
+.pa-pd-table td {
+  padding: 8px 10px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--pa-grid-line);
+  background: transparent;
+}
+.pa-pd-table th { font-size: 11px; font-weight: 600; color: var(--pa-text-secondary); }
+.pa-pd-table tbody tr:last-child td { border-bottom: 0; }
+.pa-pd-table small { display: block; font-size: 10.5px; font-weight: 500; color: var(--pa-text-secondary); }
+.pa-pd-table .pa-pd-tname { font-weight: 600; color: var(--pa-text-primary); }
+.pa-pd-table .pa-pd-tname > span,
+.pa-pd-table .pa-pd-tcamp > span {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pa-pd-table .pa-pd-tcamp > span { max-width: 180px; }
+.pa-pd-table .pa-pd-tname > a { text-decoration: underline; text-underline-offset: 3px; }
+.pa-pd-table .pa-pd-strong { font-weight: 800; }
+.pa-pd-table .pa-pd-orders { min-width: 100px; }
+.pa-pd-table .pa-pd-toutside td { background: var(--pa-row-alt); color: var(--pa-text-secondary); }
+.pa-pd-table .pa-pd-tsub td { color: var(--pa-text-secondary); font-size: 11.5px; }
+.pa-pd-table .pa-pd-tsub .pa-pd-tname { padding-inline-start: 26px; font-weight: 500; color: var(--pa-text-secondary); }
+.pa-pd-v {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 10px;
   font-size: 11px;
+  font-weight: 700;
+}
+.pa-pd-v--win { background: var(--pa-green-soft); color: var(--pa-green-badge-text); }
+.pa-pd-v--loss { background: var(--pa-danger-soft); color: var(--pa-danger); }
+.pa-pd-v--even { background: oklch(0.75 0.15 75 / 0.18); color: var(--pa-warn-fg, oklch(0.62 0.13 70)); }
+.pa-pd-v--open { background: oklch(0.72 0.14 230 / 0.15); color: oklch(0.55 0.12 230); }
+.pa-pd-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--pa-text-primary);
+}
+.pa-pd-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 8px; }
+.pa-pd-select {
+  height: 32px;
+  max-width: 200px;
+  border: 1px solid var(--pa-border);
+  border-radius: 8px;
+  background: var(--pa-bg-panel);
+  color: var(--pa-text-primary);
+  padding: 0 8px;
+  font-size: 12px;
+}
+.pa-pd-more {
+  display: block;
+  margin: 10px auto 0;
+  border: 1px solid var(--pa-border);
+  border-radius: 8px;
+  padding: 6px 16px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--pa-text-secondary);
+  color: var(--pa-text-primary);
 }
-.pa-pd-recon-note {
-  margin: 0 0 10px;
-  font-size: 11px;
-  color: var(--pa-text-secondary);
-}
-.pa-pd-recon-note b { color: var(--pa-text-primary); }
-.pa-pd-camp--outside {
-  background: var(--pa-row-alt);
-  border-top: 1px dashed var(--pa-border);
-}
-.pa-pd-camp--outside .pa-pd-name {
-  font-weight: 600;
-  color: var(--pa-text-secondary);
+/* الجوال: جدول المنتجات أعرض من الشاشة ويُمرَّر أفقياً، واللوحة تبقى بعرض الشاشة. */
+@media (max-width: 700px) {
+  .pa-pd { position: sticky; inset-inline-start: 0; width: calc(100vw - 72px); white-space: normal; }
 }
