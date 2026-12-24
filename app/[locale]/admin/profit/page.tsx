@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import ProfitDatePicker from "@/components/admin/profit-date-picker";
+import ProfitHeader from "@/components/admin/profit/profit-header";
 import ProfitDashboard from "@/components/admin/profit/profit-dashboard";
 import { getOrderProfitStats } from "@/lib/actions/order.actions";
 import { getExpenseStatsForPeriod } from "@/lib/actions/expense.actions";
@@ -9,7 +9,6 @@ import {
 } from "@/lib/actions/adspend.actions";
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { BarChart3 } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "تحليل الأرباح",
@@ -122,26 +121,12 @@ const ProfitPage = async (props: {
     <div data-admin-profit className="min-w-0 w-full space-y-0 [&_button]:rounded-[10px] [&_input]:rounded-[10px] [&_select]:rounded-[10px]">
       {/* Header — folded into the content area since the admin shell already
           provides the top nav bar. */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-[10px] bg-primary/10">
-            <BarChart3 className="w-6 h-6 text-primary" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-2xl font-bold">تحليل الأرباح</h1>
-              <span className="text-xs font-bold px-3 py-1 rounded-[10px] bg-green-500/15 text-green-600 dark:text-green-400">
-                {orderSummary.totalOrderCount} طلب مكتمل
-              </span>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              أرباح الطلبات المكتملة بحسب تاريخ إنشاء الطلب، بعد التوصيل والتكاليف والمصاريف. الراجع بلا كلفة مالية وفق سياسة المتجر. هذا التقرير لا يمثل كشف تسويات نقدية يومياً.
-            </p>
-            <p className="mt-2 text-sm font-semibold">الفترة المطبقة على أرقام التقرير: <bdi>{fromLabel}</bdi> إلى <bdi>{toLabel}</bdi></p>
-          </div>
-        </div>
-        <ProfitDatePicker key={`${fromLabel}:${toLabel}`} defaultFrom={fromLabel} defaultTo={toLabel} />
-      </div>
+      <ProfitHeader
+        from={fromLabel}
+        to={toLabel}
+        today={`${iraqYear}-${iraqMonth}-${iraqDay}`}
+        orderCount={orderSummary.totalOrderCount}
+      />
 
       {/* Export lives INSIDE the client dashboard so the Excel file reflects the
           live what-if figures the admin sees on screen, not just the DB values. */}
