@@ -1,4 +1,4 @@
-import { activePreset, periodLength, periodPresets, shortDate } from "./period-presets";
+import { activePreset, periodLength, periodPresets, previousPeriod, shortDate } from "./period-presets";
 
 const range = (today: string, key: string) => {
   const { from, to } = periodPresets(today).find((p) => p.key === key)!;
@@ -33,4 +33,9 @@ it("writes dates and lengths in Arabic form", () => {
   expect(len("2026-12-18", "2026-12-24")).toBe("7 أيام");
   expect(len("2026-11-01", "2026-12-24")).toBe("54 يوماً");
   expect(len("2026-01-01", "2026-04-10")).toBe("100 يوم");
+});
+
+it("finds the equally long period just before", () => {
+  expect(previousPeriod({ from: "2026-11-01", to: "2026-12-24" })).toEqual({ from: "2026-09-08", to: "2026-10-31" });
+  expect(previousPeriod({ from: "2026-12-24", to: "2026-12-24" })).toEqual({ from: "2026-12-23", to: "2026-12-23" });
 });

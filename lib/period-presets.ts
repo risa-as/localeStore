@@ -36,3 +36,10 @@ export function periodLength({ from, to }: Period): string {
   const tail = days % 100;
   return `${days} ${tail >= 3 && tail <= 10 ? "أيام" : tail >= 11 ? "يوماً" : "يوم"}`;
 }
+
+/** الفترة السابقة مباشرة وبنفس الطول — نفس حساب مقارنة صفحة الأرباح. */
+export function previousPeriod({ from, to }: Period): Period {
+  const DAY = 86_400_000;
+  const prevTo = Date.parse(from) - DAY;
+  return { from: iso(prevTo - (Date.parse(to) - Date.parse(from))), to: iso(prevTo) };
+}

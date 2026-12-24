@@ -5,10 +5,13 @@ import { getExpenseStatsForPeriod } from "@/lib/actions/expense.actions";
 import { getProductCampaignBreakdown } from "@/lib/actions/adspend.actions";
 
 jest.mock("@/auth", () => ({ auth: async () => ({ user: { role: "admin" } }) }));
-jest.mock("next/navigation", () => ({ redirect: jest.fn() }));
-jest.mock("@/components/admin/profit-date-picker", () => ({
-  __esModule: true, default: () => null,
+jest.mock("next/navigation", () => ({
+  redirect: jest.fn(),
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/ar/admin/profit",
+  useSearchParams: () => new URLSearchParams(),
 }));
+jest.mock("query-string", () => ({ __esModule: true, default: {} }));
 jest.mock("@/components/admin/profit/profit-dashboard", () => ({
   __esModule: true, default: () => null,
 }));
@@ -45,8 +48,10 @@ describe("profit page applied period", () => {
     expect(getOrderProfitStats).toHaveBeenNthCalledWith(2, { from: prevFrom, to: prevTo });
     expect(getExpenseStatsForPeriod).toHaveBeenNthCalledWith(2, prevFrom, prevTo);
     const html = renderToStaticMarkup(page);
-    expect(html).toContain("1269 طلب مكتمل");
-    expect(html).toContain("<bdi>2026-09-30</bdi>");
+    expect(html).toMatch(/>1,269<\/b> طلب مكتمل/);
+    expect(html).toContain("<bdi>1/8/2026</bdi>");
+    expect(html).toContain("<bdi>30/9/2026</bdi>");
+    expect(html).not.toContain('aria-pressed="true"'); // فترة مخصصة
   });
 
   it("defaults to the Iraq calendar day only when no end date is provided", async () => {
@@ -55,6 +60,8 @@ describe("profit page applied period", () => {
     expect(getOrderProfitStats).toHaveBeenNthCalledWith(1, {
       from: new Date("2026-10-01T12:00:00Z"), to: new Date("2026-10-25T12:00:00Z"),
     });
-    expect(renderToStaticMarkup(page)).toContain("<bdi>2026-10-25</bdi>");
+    const html = renderToStaticMarkup(page);
+    expect(html).toContain("<bdi>25/10/2026</bdi>");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>هذا الشهر</);
   });
 });

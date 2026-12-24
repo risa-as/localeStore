@@ -13,6 +13,7 @@ import {
   ChevronLeft,
 } from "lucide-react";
 import ProductDetail from "./product-detail";
+import ProfitChart, { type ComparisonItem, type DailyPoint } from "./profit-chart";
 import "./profit-dashboard.css";
 
 const tajawal = Tajawal({
@@ -39,13 +40,6 @@ export type ProductStat = {
 /** مفتاح صف فريد: المنتج نفسه قد يظهر مرتين (مفرد + جملة). */
 const rowKey = (p: { productId: string; channel?: string }) =>
   p.channel === "wholesale" ? `${p.productId}:wholesale` : p.productId;
-
-export type DailyPoint = {
-  date: string;
-  revenue: number;
-  profit: number;
-  orders: number;
-};
 
 export type ProfitDashboardProps = {
   productStats: ProductStat[];
@@ -130,8 +124,6 @@ const DONUT_PALETTE = [
 ];
 
 type SortKey = "name" | "qty" | "revenue" | "profit" | "margin";
-type ChartMetric = "profit" | "revenue" | "orders";
-
 const marginOf = (p: ProductStat) =>
   p.totalRevenue > 0 ? (p.totalProfit / p.totalRevenue) * 100 : 0;
 
@@ -170,11 +162,8 @@ export default function ProfitDashboard({
   const [searchQuery, setSearchQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
-  const [chartMetric, setChartMetric] = useState<ChartMetric>("profit");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [warnOpen, setWarnOpen] = useState(false);
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-
   // منتج صُرف عليه إعلانياً ولم يبع شيئاً في الفترة لا صف له في إحصاءات الطلبات،
   // فيختفي من الجدول رغم أنه خسارة صافية — وهو أول ما يجب أن يُرى. نُلحقه بصفوف
   // صفرية (لا تغيّر أي إجمالي) ليظهر بتكلفته الإعلانية.
@@ -324,137 +313,16 @@ export default function ProfitDashboard({
     },
   ];
 
-  // ── Chart geometry ───────────────────────────────────────────────────────
+  // ── Comparison vs previous period ────────────────────────────────────────
 
-  const chart = useMemo(() => {
-    const W = 800;
-    const H = 260;
-    const points = dailySeries;
-    if (points.length === 0) return null;
-
-    const isLine = chartMetric === "profit";
-    // Net profit is shown cumulatively so the line reads as growth over the
-    // period; revenue and orders are per-day magnitudes, so they stay as bars.
-    let values: number[];
-    if (isLine) {
-      const cumulative: number[] = [];
-      let run = 0;
-      for (const p of points) {
-        run += p.profit;
-        cumulative.push(run);
-      }
-      values = cumulative;
-    } else if (chartMetric === "revenue") {
-      values = points.map((p) => p.revenue);
-    } else {
-      values = points.map((p) => p.orders);
-    }
-
-    const max = Math.max(...values, 1);
-    const min = Math.min(...values, 0);
-    const span = max - min || 1;
-    const y = (v: number) => H - 20 - ((v - min) / span) * (H - 40);
-    const x = (i: number) =>
-      points.length === 1 ? W / 2 : (i / (points.length - 1)) * W;
-
-    const coords = values.map((v, i) => ({ x: x(i), y: y(v) }));
-    const linePath = coords
-      .map(
-        (c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`,
-      )
-      .join(" ");
-    const areaPath =
-      coords.length > 0 ? `${linePath} L${W},${H - 20} L0,${H - 20} Z` : "";
-
-    const barW = Math.max(2, (W / points.length) * 0.6);
-    const bars = values.map((v, i) => {
-      const top = y(v);
-      return {
-        x: x(i) - barW / 2,
-        y: top,
-        w: barW,
-        h: Math.max(1, H - 20 - top),
-      };
-    });
-
-    // Six evenly spaced x labels (DD/MM), matching the handoff.
-    const labelCount = Math.min(6, points.length);
-    const labels = Array.from({ length: labelCount }, (_, i) => {
-      const idx = Math.round(
-        (i / Math.max(1, labelCount - 1)) * (points.length - 1),
-      );
-      const [, m, d] = points[idx].date.split("-");
-      return `${d}/${m}`;
-    });
-
-    return {
-      isLine,
-      linePath,
-      areaPath,
-      bars,
-      labels,
-      coords,
-      W,
-      H,
-      values,
-      dates: points.map((p) => p.date),
-      // Per-index anchor positions, so the hover indicator lines up with both
-      // the line's vertices and the tops of the bars.
-      xs: values.map((_, i) => x(i)),
-      ys: values.map((v) => y(v)),
-      count: points.length,
-    };
-  }, [dailySeries, chartMetric]);
-
-  /**
-   * Map a pointer position to the nearest data point. The SVG's internal
-   * coordinate system stays left-to-right even inside `dir="rtl"`, and
-   * getBoundingClientRect is in screen space, so this mapping holds in RTL.
-   */
-  const pickHoverIndex = (clientX: number, el: SVGSVGElement) => {
-    if (!chart || chart.count === 0) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width === 0) return;
-    const ratio = (clientX - rect.left) / rect.width;
-    const idx = Math.round(ratio * (chart.count - 1));
-    setHoverIdx(Math.max(0, Math.min(chart.count - 1, idx)));
-  };
-
-  const formatChartValue = (v: number) =>
-    chartMetric === "orders" ? `${v} طلب` : formatCurrency(v);
-
-  const chartMeta: Record<ChartMetric, { title: string; sub: string }> = {
-    profit: {
-      title: "تطوّر صافي الربح",
-      sub: "تراكمي عبر أيام الفترة المحددة",
-    },
-    revenue: { title: "الإيراد اليومي", sub: "الإيراد الصافي لكل يوم" },
-    orders: { title: "الطلبات اليومية", sub: "عدد الطلبات المكتملة لكل يوم" },
-  };
-
-  // ── Comparison badges vs previous period ─────────────────────────────────
-
-  const comparisonBadges = useMemo(() => {
-    if (!comparison) return [];
-    const pctDelta = (now: number, before: number) =>
-      before === 0 ? null : ((now - before) / Math.abs(before)) * 100;
-    return [
-      { label: "ما حُصِّل", delta: pctDelta(collected, comparison.collected) },
-      {
-        label: "صافي الربح",
-        delta: pctDelta(realProfit, comparison.netProfit),
-      },
-      {
-        label: "هامش الربح",
-        delta: realMargin - comparison.margin,
-        isPoints: true,
-      },
-      {
-        label: "عدد الطلبات",
-        delta: pctDelta(orderSummary.totalOrderCount, comparison.orders),
-      },
-    ];
-  }, [comparison, collected, realProfit, realMargin, orderSummary]);
+  const comparisonItems: ComparisonItem[] = comparison
+    ? [
+        { label: "ما حُصِّل", now: collected, before: comparison.collected, kind: "money" },
+        { label: "صافي الربح", now: realProfit, before: comparison.netProfit, kind: "money" },
+        { label: "هامش الربح", now: realMargin, before: comparison.margin, kind: "percent" },
+        { label: "عدد الطلبات", now: orderSummary.totalOrderCount, before: comparison.orders, kind: "count" },
+      ]
+    : [];
 
   // ── Donut ────────────────────────────────────────────────────────────────
 
@@ -820,216 +688,11 @@ export default function ProfitDashboard({
         )}
 
         {/* ── Chart ────────────────────────────────────────────────────── */}
-        <div className="pa-panel">
-          <div className="flex items-start justify-between flex-wrap gap-4">
-            <div>
-              <div className="pa-panel-title">
-                {chartMeta[chartMetric].title}
-              </div>
-              <div className="pa-sub">{chartMeta[chartMetric].sub}</div>
-            </div>
-            {comparisonBadges.length > 0 && (
-              <div className="flex gap-2.5 flex-wrap">
-                {comparisonBadges.map((c) => {
-                  const up = (c.delta ?? 0) >= 0;
-                  return (
-                    <div
-                      key={c.label}
-                      className="rounded-[10px] px-3 py-2"
-                      style={{
-                        background: "var(--pa-bg-page)",
-                        border: "1px solid var(--pa-border)",
-                      }}
-                    >
-                      <div className="pa-meta">{c.label}</div>
-                      <div
-                        className="text-sm font-extrabold"
-                        style={{
-                          color:
-                            c.delta === null
-                              ? "var(--pa-text-muted)"
-                              : up
-                                ? "var(--pa-green-value)"
-                                : "var(--pa-danger)",
-                        }}
-                      >
-                        {c.delta === null
-                          ? "—"
-                          : `${up ? "▲" : "▼"} ${Math.abs(c.delta).toFixed(1)}${
-                              c.isPoints ? " نقطة" : "%"
-                            }`}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="flex gap-2 mt-4 flex-wrap">
-            {(
-              [
-                ["profit", "صافي الربح"],
-                ["revenue", "الإيراد"],
-                ["orders", "الطلبات"],
-              ] as [ChartMetric, string][]
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setChartMetric(key)}
-                className={`pa-tab ${chartMetric === key ? "pa-tab--active" : ""}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {chart ? (
-            <div className="mt-3.5 pa-chart-wrap">
-              {hoverIdx !== null && (
-                <div
-                  className="pa-tooltip"
-                  style={{
-                    // Clamped so the bubble stays inside the panel at the two
-                    // ends of the axis, where it is centred on x=0 / x=max.
-                    left: `${Math.min(
-                      90,
-                      Math.max(10, (chart.xs[hoverIdx] / chart.W) * 100),
-                    )}%`,
-                  }}
-                >
-                  <div className="pa-tooltip-date">
-                    {(() => {
-                      const [, m, d] = chart.dates[hoverIdx].split("-");
-                      return `${d}/${m}`;
-                    })()}
-                  </div>
-                  <div className="pa-tooltip-value">
-                    {formatChartValue(chart.values[hoverIdx])}
-                  </div>
-                </div>
-              )}
-              <svg
-                viewBox={`0 0 ${chart.W} ${chart.H}`}
-                style={{ width: "100%", height: 240, display: "block" }}
-                role="img"
-                aria-label={chartMeta[chartMetric].title}
-                onMouseMove={(e) => pickHoverIndex(e.clientX, e.currentTarget)}
-                onMouseLeave={() => setHoverIdx(null)}
-                onTouchStart={(e) =>
-                  pickHoverIndex(e.touches[0].clientX, e.currentTarget)
-                }
-                onTouchMove={(e) =>
-                  pickHoverIndex(e.touches[0].clientX, e.currentTarget)
-                }
-                onTouchEnd={() => setHoverIdx(null)}
-              >
-                <defs>
-                  <linearGradient id="paAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop
-                      offset="0%"
-                      stopColor="oklch(0.72 0.15 155)"
-                      stopOpacity="0.35"
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor="oklch(0.72 0.15 155)"
-                      stopOpacity="0"
-                    />
-                  </linearGradient>
-                </defs>
-                {[0, 1, 2, 3].map((i) => {
-                  const y = 20 + i * ((chart.H - 40) / 3);
-                  return (
-                    <line
-                      key={i}
-                      x1="0"
-                      x2={chart.W}
-                      y1={y}
-                      y2={y}
-                      stroke="var(--pa-grid-line)"
-                      strokeWidth="1"
-                    />
-                  );
-                })}
-                {chart.isLine ? (
-                  <>
-                    <path d={chart.areaPath} fill="url(#paAreaGrad)" />
-                    <path
-                      d={chart.linePath}
-                      fill="none"
-                      stroke="oklch(0.72 0.15 155)"
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    {chart.coords.length > 0 && (
-                      <circle
-                        cx={chart.coords[chart.coords.length - 1].x}
-                        cy={chart.coords[chart.coords.length - 1].y}
-                        r="5"
-                        fill="oklch(0.72 0.15 155)"
-                        stroke="var(--pa-bg-panel)"
-                        strokeWidth="3"
-                      />
-                    )}
-                  </>
-                ) : (
-                  chart.bars.map((b, i) => (
-                    <rect
-                      key={i}
-                      x={b.x}
-                      y={b.y}
-                      width={b.w}
-                      height={b.h}
-                      rx="3"
-                      fill="oklch(0.72 0.15 155)"
-                      opacity={hoverIdx === null || hoverIdx === i ? 1 : 0.45}
-                    />
-                  ))
-                )}
-
-                {/* Hover indicator */}
-                {hoverIdx !== null && (
-                  <g pointerEvents="none">
-                    <line
-                      x1={chart.xs[hoverIdx]}
-                      x2={chart.xs[hoverIdx]}
-                      y1={12}
-                      y2={chart.H - 20}
-                      stroke="var(--pa-text-muted)"
-                      strokeWidth="1"
-                      strokeDasharray="4 4"
-                    />
-                    <circle
-                      cx={chart.xs[hoverIdx]}
-                      cy={chart.ys[hoverIdx]}
-                      r="5"
-                      fill="oklch(0.72 0.15 155)"
-                      stroke="var(--pa-bg-panel)"
-                      strokeWidth="3"
-                    />
-                  </g>
-                )}
-              </svg>
-              {/* dir="ltr" is required: the SVG plots the oldest day at x=0
-                  (visually left) regardless of direction, but inside dir="rtl"
-                  a flex row lays its first child out on the RIGHT — which would
-                  put the oldest label at the newest end of the chart. */}
-              <div className="flex justify-between mt-2" dir="ltr">
-                {chart.labels.map((l, i) => (
-                  <span key={i} className="pa-meta" style={{ fontSize: 11 }}>
-                    {l}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="pa-sub py-10 text-center">
-              لا توجد بيانات لعرضها في هذه الفترة
-            </div>
-          )}
-        </div>
+        <ProfitChart
+          points={dailySeries}
+          comparison={comparisonItems}
+          period={{ from: exportContext.from, to: exportContext.to }}
+        />
 
         {/* ── Orders distribution ──────────────────────────────────────── */}
         <div>
