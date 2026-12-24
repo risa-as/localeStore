@@ -138,6 +138,19 @@ export async function applyOrderAddonEdits(
   return true;
 }
 
+/** كل الإضافات مع المتبقي والكلفة — لقسم الإضافات في صفحة الدفعات. */
+export async function getAddonInventory() {
+  const addons = await prisma.productAddon.findMany({
+    orderBy: [{ product: { name: "asc" } }, { sortOrder: "asc" }],
+    select: { id: true, name: true, price: true, costPrice: true, stock: true, isActive: true, product: { select: { name: true } } },
+  });
+  const remaining = await getAddonRemaining(addons);
+  return addons.map((a) => ({
+    id: a.id, name: a.name, productName: a.product.name, isActive: a.isActive,
+    price: Number(a.price), costPrice: Number(a.costPrice), remaining: remaining.get(a.id) ?? a.stock,
+  }));
+}
+
 /** مجموع إضافات طلب محفوظ (للإجمالي عند إعادة الحساب). */
 export async function orderAddonsRevenue(tx: Tx, orderId: string): Promise<number> {
   const rows = await tx.orderItemAddon.findMany({ where: { orderId }, select: { price: true, costPrice: true, qty: true } });

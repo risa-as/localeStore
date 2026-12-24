@@ -40,6 +40,7 @@ export async function restockAddon(input: z.input<typeof restockSchema>) {
     });
 
     revalidatePath("/admin/products");
+    revalidatePath("/admin/batches");
     revalidatePath("/admin/profit");
     revalidateTag("products", {});
     return { success: true as const, ...result };

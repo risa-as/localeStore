@@ -15,6 +15,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import AddonRestockButton from "@/components/admin/addon-restock-button";
+import { getAddonInventory } from "@/lib/addons";
 import BatchForm from "@/components/admin/batch-form";
 import DeleteDialog from "@/components/shared/delete-dialog";
 import { Layers, Boxes, Package, Warehouse, PackageCheck } from "lucide-react";
@@ -52,9 +54,10 @@ const BatchesPage = async () => {
   const session = await auth();
   if (session?.user?.role !== "admin") redirect("/unauthorized");
 
-  const [{ rows, summary }, products] = await Promise.all([
+  const [{ rows, summary }, products, addons] = await Promise.all([
     getAllBatchesWithStatus(),
     getProductsForBatchSelect(),
+    getAddonInventory(),
   ]);
 
   return (
@@ -183,6 +186,50 @@ const BatchesPage = async () => {
         التكلفة السابقة ولا تتأثر. الطلبات الراجعة تُعيد كميتها تلقائياً إلى
         الدفعة.
       </p>
+
+      {addons.length > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-lg font-bold">الإضافات</h2>
+            <p className="text-sm text-muted-foreground">
+              سجّل الوجبة الجديدة بزر «توريد»: كلفة القطعة تصبح متوسط المتبقي
+              القديم والكمية الجديدة، والطلبات السابقة لا تتغيّر.
+            </p>
+          </div>
+          <div className="rounded-xl border overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/50">
+                  <TableHead className="font-semibold">الإضافة</TableHead>
+                  <TableHead className="text-center font-semibold">المتبقي</TableHead>
+                  <TableHead className="text-right font-semibold">كلفة القطعة</TableHead>
+                  <TableHead className="text-right font-semibold">سعر البيع</TableHead>
+                  <TableHead className="text-center font-semibold w-[110px]">وجبة جديدة</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {addons.map((a) => (
+                  <TableRow key={a.id} className="hover:bg-muted/30">
+                    <TableCell className="max-w-[260px]">
+                      <span className="font-medium">{a.name}</span>
+                      {!a.isActive && <span className="ms-1.5 text-xs text-muted-foreground">(مخفية عن الزبون)</span>}
+                      <span className="block truncate text-xs text-muted-foreground">{a.productName}</span>
+                    </TableCell>
+                    <TableCell className={`text-center font-bold ${a.remaining <= 0 ? "text-red-600" : ""}`}>
+                      <bdi>{a.remaining}</bdi>
+                    </TableCell>
+                    <TableCell className="text-right text-muted-foreground">{formatCurrency(a.costPrice)}</TableCell>
+                    <TableCell className="text-right">{formatCurrency(a.price)}</TableCell>
+                    <TableCell className="text-center">
+                      <AddonRestockButton addon={a} productName={a.productName} className="ms-0 gap-1 px-3 py-1.5 text-xs" />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      )}
     </div>
   );
 };

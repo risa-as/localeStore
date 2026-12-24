@@ -10,14 +10,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useToast } from "@/hooks/use-toast";
 import { restockAddon } from "@/lib/actions/addon.actions";
 import { restockedAddonCost } from "@/lib/addon-cost";
-import { formatCurrency } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 
 export type RestockAddon = { id: string; name: string; remaining: number; costPrice: number; price: number };
 
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
 /** زر «توريد» لإضافة واحدة: كمية جديدة بكلفتها، وسعر بيع جديد اختياري. */
-export default function AddonRestockButton({ addon, productName }: { addon: RestockAddon; productName: string }) {
+export default function AddonRestockButton({ addon, productName, className }: { addon: RestockAddon; productName: string; className?: string }) {
   const router = useRouter();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
@@ -53,7 +53,7 @@ export default function AddonRestockButton({ addon, productName }: { addon: Rest
       <DialogTrigger asChild>
         <button
           type="button"
-          className="ms-1 inline-flex items-center gap-0.5 rounded-md border border-primary/20 bg-primary/5 px-1.5 py-px align-middle text-[10px] font-semibold text-primary transition hover:bg-primary/10"
+          className={cn("ms-1 inline-flex items-center gap-0.5 rounded-md border border-primary/20 bg-primary/5 px-1.5 py-px align-middle text-[10px] font-semibold text-primary transition hover:bg-primary/10", className)}
           aria-label={`توريد ${addon.name}`}
         >
           <PackagePlus className="h-3 w-3" aria-hidden="true" /> توريد
