@@ -23,13 +23,19 @@ export type ItemMergeDecision =
   /** المنتج غير موجود في الطلب القائم — يُضاف صنفاً جديداً. */
   | { kind: "append" }
   /** المنتج موجود — الكمية تبقى كما هي وتُسجَّل ملاحظة للتأكيد الهاتفي. */
-  | { kind: "duplicate"; existingQty: number; requestedQty: number };
+  | { kind: "duplicate"; existingQty: number; requestedQty: number }
+  /** المنتج موجود كـ«إضافات فقط» (كمية صفر) والزبون يطلبه الآن فعلاً — تُسجَّل كميته. */
+  | { kind: "fill" }
+  /** الطلب الجديد «إضافات فقط» لمنتج موجود — لا شيء يخص المنتج نفسه. */
+  | { kind: "addonsOnly" };
 
 export function decideItemMerge(
   existingQty: number | null | undefined,
   requestedQty: number,
 ): ItemMergeDecision {
   if (existingQty == null) return { kind: "append" };
+  if (requestedQty === 0) return { kind: "addonsOnly" };
+  if (existingQty === 0) return { kind: "fill" };
   return { kind: "duplicate", existingQty, requestedQty };
 }
 

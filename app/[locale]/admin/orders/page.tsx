@@ -128,10 +128,10 @@ const AdminOrdersPage = async (props: {
   const notShipped = orders.data.filter((o: { inventoryDispatchedAt: Date | null; inventoryReturnedAt: Date | null }) =>
     !o.inventoryDispatchedAt || o.inventoryReturnedAt);
   const shortProducts = await getStockShortProducts(
-    notShipped.flatMap((o: { orderitems: { productId: string }[] }) => o.orderitems.map((i) => i.productId)));
+    notShipped.flatMap((o: { orderitems: { productId: string; qty: number }[] }) => o.orderitems.filter((i) => i.qty > 0).map((i) => i.productId)));
   const stockShort = Object.fromEntries(notShipped
-    .map((o: { id: string; orderitems: { productId: string; name: string }[] }) =>
-      [o.id, o.orderitems.filter((i) => shortProducts.has(i.productId)).map((i) => i.name)] as const)
+    .map((o: { id: string; orderitems: { productId: string; name: string; qty: number }[] }) =>
+      [o.id, o.orderitems.filter((i) => i.qty > 0 && shortProducts.has(i.productId)).map((i) => i.name)] as const)
     .filter(([, names]) => names.length > 0));
 
   const t = await getTranslations("Admin");

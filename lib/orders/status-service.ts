@@ -1,6 +1,7 @@
 import { prisma } from "@/db/prisma";
 import { REVENUE_STATUSES } from "@/lib/constants/order-statuses";
 import { reserveOrderStock } from "./reservations";
+import { orderLinesText } from "./order-lines";
 import { RETURN_INQUIRY_STATUSES } from "./return-inquiry";
 
 const dispatched = ["pending", "failed", "rescheduled", "returned", ...REVENUE_STATUSES];
@@ -18,7 +19,12 @@ type DispatchItem = { productId: string; qty: number; name: string; costPrice: u
 async function allocateItems(tx: OrderTransaction, orderId: string, items: DispatchItem[], now: Date) {
   for (const item of [...items].sort((a, b) => a.productId.localeCompare(b.productId))) {
     await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${item.productId}::uuid FOR UPDATE`;
-    if (item.qty <= 0) throw new Error(`كمية غير صالحة: ${item.name}`);
+    if (item.qty < 0) throw new Error(`كمية غير صالحة: ${item.name}`);
+    // «إضافات فقط»: المنتج لا يغادر المخزن وكلفته صفر (كلفة الإضافات لقطة مستقلة).
+    if (item.qty === 0) {
+      await tx.orderItem.update({ where: { orderId_productId: { orderId, productId: item.productId } }, data: { costTotal: 0, costSource: "dispatch" } });
+      continue;
+    }
     const batches = await tx.productBatch.findMany({ where: { productId: item.productId, createdAt: { lte: now } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
     const allocations = await tx.inventoryAllocation.findMany({ where: { productId: item.productId, returnedAt: null } });
     const consumed = new Map<string, number>();
@@ -56,7 +62,7 @@ export async function reallocateDispatchedOrder(tx: OrderTransaction, orderId: s
 export async function transitionOrder(tx: OrderTransaction, orderId: string, status: string, source: string) {
   if (!allowed.includes(status)) throw new Error("حالة طلب غير صالحة");
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId}::uuid FOR UPDATE`;
-  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { orderitems: true } });
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { orderitems: { include: { addons: { select: { name: true, qty: true } } } } } });
   if (order.status === status) return false;
   // «معلق» ← «رئيسية»: الطلب أُعيد قبل أن يغادر فعلياً مع المندوب (سُحب من شركة
   // التوصيل). نتراجع عن خروج المخزون — القطع تعود والكلفة المسجّلة تُحذف — ونمسح
@@ -99,7 +105,7 @@ export async function transitionOrder(tx: OrderTransaction, orderId: string, sta
   if (RETURN_INQUIRY_STATUSES.includes(status)) {
     await tx.messageOutbox.upsert({ where: { eventKey: `return-inquiry:${orderId}` }, update: {}, create: {
       orderId, eventKey: `return-inquiry:${orderId}`, template: "order_returned",
-      payload: { fullName: order.fullName, phoneNumber: order.phoneNumber, product: order.orderitems.map(i => `${i.name} × ${i.qty}`).join(" + "), price: order.totalPrice.toString(), statusEventId: event.id },
+      payload: { fullName: order.fullName, phoneNumber: order.phoneNumber, product: orderLinesText(order.orderitems), price: order.totalPrice.toString(), statusEventId: event.id },
     } });
   }
   return true;

@@ -154,6 +154,8 @@ export const insertOrderSchema = z.object({
 
 // Schema for updating an order
 export const updateOrderSchema = insertOrderSchema.extend({
+  // صفر عندما يكون كل الطلب «إضافات فقط».
+  quantity: z.coerce.number().int().nonnegative(),
   id: z.string().min(1, "ID is required"),
   status: z.string().min(1, "Status is required"),
   totalPrice: currency,
@@ -162,11 +164,17 @@ export const updateOrderSchema = insertOrderSchema.extend({
   actualShippingCost: currency,
   deliveryTrackingId: z.string().optional().nullable(),
   orderItems: z
-    .array(z.object({ productId: z.string(), qty: z.number().int().positive() }))
+    .array(z.object({ productId: z.string(), qty: z.number().int().nonnegative() }))
     .optional(),
+  /** تعديل إضافات محفوظة في الطلب (صفر = حذف). */
+  addonUpdates: z.array(z.object({ id: z.string().uuid(), qty: z.number().int().min(0).max(99) })).optional(),
+  /** إضافات جديدة تُلحق بمنتج في الطلب. */
+  addonAdds: z.array(z.object({
+    productId: z.string().uuid(), addonId: z.string().uuid(), qty: z.number().int().min(1).max(99),
+  })).optional(),
   addedOrderItems: z.array(z.object({
     productId: z.string().uuid().transform(id => id.toLowerCase()),
-    qty: z.number().int().positive().max(2147483647),
+    qty: z.number().int().nonnegative().max(2147483647),
     selectedColor: z.string().nullable().optional(),
   })).optional(),
   recalculateTotal: z.boolean().optional(),

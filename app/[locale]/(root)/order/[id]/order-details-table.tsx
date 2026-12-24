@@ -27,7 +27,8 @@ const OrderDetailsTable = ({
   const t = useTranslations("Checkout");
 
   const itemsPrice = orderitems.reduce(
-    (acc: number, item: any) => acc + Number(item.price) * item.qty,
+    (acc: number, item: any) => acc + Number(item.price) * item.qty +
+      (item.addons ?? []).reduce((sum: number, a: any) => sum + Number(a.price) * a.qty, 0),
     0
   );
 
@@ -131,11 +132,17 @@ const OrderDetailsTable = ({
                         </p>
                       </Link>
                       <p className="text-sm text-muted-foreground mt-0.5">
-                        {item.qty} × {formatCurrency(item.price)}
+                        {item.qty === 0 ? "إضافات فقط بدون المنتج" : <>{item.qty} × {formatCurrency(item.price)}</>}
                       </p>
+                      {item.addons?.map((a: any) => (
+                        <p key={a.id} className="text-sm text-muted-foreground">
+                          + {a.name} — {a.qty} × {formatCurrency(a.price)}
+                        </p>
+                      ))}
                     </div>
                     <p className="font-extrabold text-base text-primary shrink-0">
-                      {formatCurrency(Number(item.price) * item.qty)}
+                      {formatCurrency(Number(item.price) * item.qty +
+                        (item.addons ?? []).reduce((sum: number, a: any) => sum + Number(a.price) * a.qty, 0))}
                     </p>
                   </div>
                 ))}

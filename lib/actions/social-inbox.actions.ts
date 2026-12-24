@@ -14,7 +14,8 @@ import { EXCLUDE_INTERNAL_PRODUCTS } from "@/lib/constants/internal-products";
 import { getAvailableStocks } from "@/lib/inventory";
 import { SERVER_URL } from "@/lib/constants";
 import type { InboxProduct, InboxProductAddon } from "@/lib/meta/inbox-tools";
-import { getAddonRemaining } from "@/lib/addons";
+import { loadAddonOptions } from "@/lib/addons";
+import { orderLines } from "@/lib/orders/order-lines";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { insertOrderSchema } from "@/lib/validators";
@@ -65,22 +66,9 @@ export async function getSocialInboxOrigin(input: { pageId: string; platform: So
 
 /** إضافات المنتجات المفعّلة مع المتبقي — غير حاجزة (قاعدة بلا جداول الإضافات = بلا إضافات). */
 async function inboxAddons(productIds: string[]): Promise<Map<string, InboxProductAddon[]>> {
-  const out = new Map<string, InboxProductAddon[]>();
-  if (!productIds.length) return out;
   try {
-    const addons = await prisma.productAddon.findMany({
-      where: { productId: { in: productIds }, isActive: true },
-      orderBy: { sortOrder: "asc" },
-      select: { id: true, productId: true, name: true, price: true, stock: true },
-    });
-    const remaining = await getAddonRemaining(addons);
-    for (const a of addons) {
-      const list = out.get(a.productId) ?? [];
-      list.push({ id: a.id, name: a.name, price: Number(a.price), remaining: remaining.get(a.id) ?? a.stock });
-      out.set(a.productId, list);
-    }
-  } catch { /* بلا إضافات */ }
-  return out;
+    return await loadAddonOptions(productIds);
+  } catch { return new Map(); /* بلا إضافات */ }
 }
 
 export async function searchSocialInboxProducts(query: string, locale: string) {
@@ -114,10 +102,10 @@ export async function searchSocialInboxOrdersByPhone(input: string) {
       where: { phoneNumber: { in: [phone, `+964${suffix}`, `964${suffix}`, `00964${suffix}`, suffix] } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 11,
       select: { id: true, status: true, phoneNumber: true, deliveryTrackingId: true, createdAt: true, totalPrice: true, governorate: true, isArchived: true,
-        orderitems: { select: { name: true, qty: true } } },
+        orderitems: { select: { name: true, qty: true, addons: { select: { name: true, qty: true } } } } },
     });
     return { phoneNumber: phone, hasMore: rows.length > 10, orders: rows.slice(0, 10).map(order => ({
-      ...order, phoneNumber: order.phoneNumber || phone, createdAt: order.createdAt.toISOString(), totalPrice: Number(order.totalPrice),
+      ...order, orderitems: orderLines(order.orderitems), phoneNumber: order.phoneNumber || phone, createdAt: order.createdAt.toISOString(), totalPrice: Number(order.totalPrice),
     })) };
   });
 }
@@ -385,9 +373,9 @@ export async function replyToSocialInboxComment(input: { pageId: string; platfor
       const saved = await prisma.socialInboxOrder.findFirst({
         where: { pageId: ctx.pageId, platform: ctx.platform, conversationId: `comment:${resourceId(ctx, "comment", input.handle)}` },
         orderBy: { createdAt: "desc" },
-        select: { order: { select: { phoneNumber: true, governorate: true, address: true, totalPrice: true, orderitems: { select: { name: true, qty: true } } } } } });
+        select: { order: { select: { phoneNumber: true, governorate: true, address: true, totalPrice: true, orderitems: { select: { name: true, qty: true, addons: { select: { name: true, qty: true } } } } } } } });
       if (!saved) return { status: "skipped" as const, reason: "no-order" as const, message: "لم يُسجَّل طلب لهذا التعليق بعد؛ اضغط «تسجيل الطلب» أولاً." };
-      const order = { ...saved.order, totalPrice: Number(saved.order.totalPrice), items: saved.order.orderitems };
+      const order = { ...saved.order, totalPrice: Number(saved.order.totalPrice), items: orderLines(saved.order.orderitems) };
       publicText = fillOrderFields(publicText, order);
       privateText = fillOrderFields(privateText, order);
     }

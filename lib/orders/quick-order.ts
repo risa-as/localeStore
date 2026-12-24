@@ -1,6 +1,7 @@
 import { prisma } from "@/db/prisma";
 import { insertOrderSchema } from "@/lib/validators";
-import { computeItemsPriceTotal, computeOrderPricing } from "@/lib/pricing";
+import { computeItemsPriceTotal, computeLineTotal } from "@/lib/pricing";
+import { isAddonsOnly, orderPieces } from "./order-lines";
 import { reserveOrderStock } from "./reservations";
 import { addonQtyNote, appendNote, decideAddonMerge, decideItemMerge, decideShippingUpdate, differentAddressNote, duplicateNote } from "./merge-policy";
 import { sendOrderConfirmation } from "@/lib/whatsapp";
@@ -61,13 +62,13 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
       const product = productsById.get(line.productId);
       if (!product || product.isArchived || product.slug === "unlinked-ad-spend")
         throw new Error(product ? `المنتج لم يعد متاحاً: ${product.name}` : "أحد المنتجات لم يعد متاحاً");
-      if (product.colors.length && (!line.selectedColor || !product.colors.includes(line.selectedColor)))
+      if (line.quantity > 0 && product.colors.length && (!line.selectedColor || !product.colors.includes(line.selectedColor)))
         throw new Error(`اختر لوناً من الألوان المتاحة للمنتج «${product.name}»`);
-      const pricing = computeOrderPricing({ quantity: line.quantity, unitPrice: Number(product.price), shippingPrice: Number(product.shippingPrice), offers: product.offers });
       return {
         productId: product.id, slug: product.slug, name: product.name, qty: line.quantity,
         image: product.images[0] || "/placeholder.jpg", price: product.price, costPrice: product.costPrice,
-        offersSnapshot: product.offers, lineTotal: pricing.itemsPrice, selectedColor: line.selectedColor,
+        offersSnapshot: product.offers, lineTotal: computeLineTotal({ quantity: line.quantity, unitPrice: Number(product.price), offers: product.offers }),
+        selectedColor: line.quantity > 0 ? line.selectedColor : null,
         shippingPrice: product.shippingPrice,
       };
     });
@@ -87,10 +88,13 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
     if (recent && canMerge) {
       const shipping = decideShippingUpdate(recent, data);
       let notes = recent.notes;
+      // منتج كان «إضافات فقط» وطلبه الزبون الآن: يُستبدل بنده الصفري بالبند الحقيقي.
+      const filled = new Map<string, (typeof requestedItems)[number]>();
       const additions = requestedItems.filter(item => {
         const decision = decideItemMerge(recent.orderitems.find(existing => existing.productId === item.productId)?.qty, item.qty);
         if (decision.kind === "append") return true;
-        notes = appendNote(notes, duplicateNote(item.name, item.qty));
+        if (decision.kind === "fill") filled.set(item.productId, item);
+        if (decision.kind === "duplicate") notes = appendNote(notes, duplicateNote(item.name, item.qty));
         return false;
       });
       // منتج مكرر: الإضافات غير الموجودة في الطلب تُلحق ببنده، والموجودة لا يُجمع عددها —
@@ -104,11 +108,13 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
       const addonOnly = requestedItems.filter(item => !additions.includes(item) && (addonsByProduct.get(item.productId)?.length ?? 0) > 0);
       await createAddons(recent.id, addonOnly.map(item => item.productId));
       for (const item of addonOnly) notes = appendNote(notes, `أُضيفت إضافات لـ«${item.name}» في طلب لاحق`);
-      kind = additions.length || addonOnly.length ? "merged" : "duplicate";
+      kind = additions.length || addonOnly.length || filled.size ? "merged" : "duplicate";
       if (shipping.kind === "keep") notes = appendNote(notes, differentAddressNote(shipping.incoming));
       if (additions.length) await tx.orderItem.createMany({ data: additions.map(item => ({ ...item, orderId: recent.id })) });
       await createAddons(recent.id, additions.map(item => item.productId));
-      const items = [...recent.orderitems, ...additions];
+      for (const [productId, item] of filled)
+        await tx.orderItem.update({ where: { orderId_productId: { orderId: recent.id, productId } }, data: item });
+      const items = [...recent.orderitems.map(item => filled.get(item.productId) ?? item), ...additions];
       const itemsPrice = computeItemsPriceTotal(items.map(item => ({ productId: item.productId, unitPrice: Number(item.price), quantity: item.qty })), new Map([...productsById].map(([id, product]) => [id, product.offers])));
       const shippingPrice = items.length ? Math.max(...items.map(item => Number(item.shippingPrice))) : 0;
       const addonsPrice = await orderAddonsRevenue(tx, recent.id);
@@ -142,7 +148,7 @@ export async function submitQuickOrderItems(input: QuickOrderCustomer, lines: Qu
     try {
       const order = await prisma.order.findUnique({ where: { id: result.orderId }, include: { orderitems: { include: { addons: true } } } });
       if (order) await sendOrderConfirmation({ fullName: order.fullName, phoneNumber: order.phoneNumber,
-        product: order.orderitems.flatMap(item => [item.name, ...item.addons.map(a => `${a.name}${a.qty > 1 ? ` ×${a.qty}` : ""}`)]).join(" + "), quantity: order.quantity,
+        product: order.orderitems.flatMap(item => [...(isAddonsOnly(item) ? [] : [item.name]), ...item.addons.map(a => `${a.name}${a.qty > 1 ? ` ×${a.qty}` : ""}`)]).join(" + "), quantity: orderPieces(order.orderitems),
         itemsPrice: Number(order.totalPrice) - Number(order.shippingPrice), shippingPrice: Number(order.shippingPrice) });
     } catch (error) { console.error("Quick-order confirmation failed", error); }
   }

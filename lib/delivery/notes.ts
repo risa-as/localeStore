@@ -6,12 +6,15 @@
  */
 export function buildDeliveryNotes(
   notes: string | null | undefined,
-  items: { selectedColor?: string | null; addons?: { name: string; qty: number }[] | null }[] | null | undefined,
+  items: { qty?: number; selectedColor?: string | null; addons?: { name: string; qty: number }[] | null }[] | null | undefined,
 ): string | undefined {
   const baseNotes = notes?.trim() ?? "";
 
-  const colors = (items ?? []).map((i) => i.selectedColor?.trim()).filter((c): c is string => !!c);
+  const colors = (items ?? []).filter((i) => i.qty !== 0).map((i) => i.selectedColor?.trim()).filter((c): c is string => !!c);
   const colorNote = colors.length ? `اللون: ${[...new Set(colors)].join(" / ")}` : "";
+
+  // كل البنود بكمية صفر: ننبّه بوضوح حتى لا يُجهَّز المنتج نفسه بالخطأ.
+  const addonsOnly = !!items?.length && items.every((i) => i.qty === 0);
 
   // نفس الإضافة في أكثر من بند (أو صفّين) تُجمع في رقم واحد.
   const addonQty = new Map<string, number>();
@@ -21,7 +24,7 @@ export function buildDeliveryNotes(
       if (name && a.qty > 0) addonQty.set(name, (addonQty.get(name) ?? 0) + a.qty);
     }
   const addonNote = addonQty.size
-    ? `الإضافات: ${[...addonQty].map(([name, qty]) => `${name} ×${qty}`).join("، ")}`
+    ? `${addonsOnly ? "إضافات فقط بدون المنتج" : "الإضافات"}: ${[...addonQty].map(([name, qty]) => `${name} ×${qty}`).join("، ")}`
     : "";
 
   return [baseNotes, colorNote, addonNote].filter(Boolean).join(" | ") || undefined;

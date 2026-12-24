@@ -12,7 +12,7 @@ export async function getOrderReceipt(orderId: string) {
   await assertOrderAccess(order);
   // الإضافات تظهر كسطور مستقلة حتى يطابق مجموع السطور الإجمالي.
   return { orderNo: order.id.slice(0, 8).toUpperCase(), status: order.status, totalPrice: Number(order.totalPrice) * 1000, shippingPrice: Number(order.shippingPrice) * 1000,
-    items: order.orderitems.flatMap(item => [{ name: item.name, qty: item.qty }, ...item.addons.map(a => ({ name: `+ ${a.name}`, qty: a.qty }))]) };
+    items: order.orderitems.flatMap(item => [...(item.qty > 0 ? [{ name: item.name, qty: item.qty }] : []), ...item.addons.map(a => ({ name: `+ ${a.name}`, qty: a.qty }))]) };
 }
 
 export async function getOrderSuggestions(orderId: string) {

@@ -113,9 +113,17 @@ const OrderRow = memo(function OrderRow({
       <TableCell>
         {order.orderitems && order.orderitems.length > 0
           ? order.orderitems
+              .filter((item: any) => item.qty !== 0)
               .map((item: any) => `${item.name} ×${item.qty ?? 1}`)
               .join("، ")
           : t("noItems")}
+        {/* كمية صفر: الزبون يريد الإضافات وحدها — لا يُجهَّز المنتج */}
+        {order.orderitems?.filter((item: any) => item.qty === 0).map((item: any) => (
+          <span key={item.productId} className="mt-1 block text-xs">
+            <b className="me-1 inline-block rounded-full bg-violet-100 px-2 py-0.5 text-[11px] text-violet-800 dark:bg-violet-950/50 dark:text-violet-300">إضافات فقط</b>
+            <span className="text-muted-foreground">بدون {item.name}</span>
+          </span>
+        ))}
         {/* الإضافات التي اختارها الزبون — مع «نفدت» حتى تُجهَّز قبل التوصيل */}
         {order.orderitems?.some((item: any) => item.addons?.length) && (
           <span className="mt-1 flex flex-wrap gap-1">
@@ -379,6 +387,7 @@ export default function OrdersTable({
     if (order.orderitems) {
       for (const item of order.orderitems) {
         const qty: number = item.qty ?? 1;
+        if (qty === 0) continue; // «إضافات فقط»
         if (!acc[item.name]) {
           acc[item.name] = { total: 0, orderCount: 0, breakdown: {} };
         }

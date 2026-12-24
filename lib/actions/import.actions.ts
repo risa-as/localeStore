@@ -495,6 +495,7 @@ async function loadHistory(from: Date, to: Date, minOrders: number, productIds?:
     prisma.orderItem.findMany({
       where: {
         ...(productIds ? { productId: { in: productIds } } : {}),
+        qty: { gt: 0 }, // «إضافات فقط» ليست طلباً للمنتج
         order: {
           createdAt: { gte: start, lte: end },
           status: { in: [...REVENUE_STATUSES, ...RETURN_STATUSES, ...IN_TRANSIT_STATUSES] },

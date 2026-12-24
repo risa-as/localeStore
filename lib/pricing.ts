@@ -111,6 +111,14 @@ export function computeOrderPricing(params: {
 }
 
 /**
+ * سعر بند محفوظ في طلب. الكمية صفر = بند «إضافات فقط» وسعر المنتج فيه صفر —
+ * بخلاف computeOrderPricing الذي يعامل الصفر كقطعة واحدة (حارس لصفحة الهبوط).
+ */
+export function computeLineTotal(line: { quantity: number; unitPrice: number; offers?: string | null }): number {
+  return line.quantity === 0 ? 0 : computeOrderPricing({ ...line, shippingPrice: 0 }).itemsPrice;
+}
+
+/**
  * مجموع أسعار عناصر طلب متعدد المنتجات — كل منتج يُسعَّر بعرضه الخاص.
  *
  * التوصيل غير مشمول: الطلب يأخذ أعلى كلفة توصيل بين عناصره (سلوك قائم)، لذلك
@@ -123,12 +131,11 @@ export function computeItemsPriceTotal(
   const total = items.reduce(
     (sum, item) =>
       sum +
-      computeOrderPricing({
+      computeLineTotal({
         quantity: item.quantity,
         unitPrice: item.unitPrice,
-        shippingPrice: 0,
         offers: offersByProductId.get(item.productId),
-      }).itemsPrice,
+      }),
     0,
   );
   return round(total);

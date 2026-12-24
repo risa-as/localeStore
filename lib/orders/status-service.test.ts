@@ -109,3 +109,11 @@ it("still blocks a returned (not yet received) order from going straight back ho
   await transitionOrder(tx, "A", "returned", "test");
   await expect(transitionOrder(tx, "A", "home", "test")).rejects.toThrow("استلم الراجع");
 });
+
+it("ships an add-ons-only line without taking the product out of stock", async () => {
+  const { tx, orders, allocations } = fixture();
+  Object.assign(orders.get("A").orderitems[0], { qty: 0, addons: [{ name: "Pack", qty: 2 }] });
+  await transitionOrder(tx, "A", "pending", "test");
+  expect(allocations).toHaveLength(0);
+  expect(orders.get("A").orderitems[0].costTotal).toBe(0);
+});

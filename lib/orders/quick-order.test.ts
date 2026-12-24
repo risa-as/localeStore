@@ -22,7 +22,10 @@ const tx = {
     create: async ({ data }: { data: Record<string, unknown> }) => (db.order = { notes: null, ...data, id: "o1" }),
     update: async ({ data }: { data: Record<string, unknown> }) => (db.order = { ...db.order!, ...data }),
   },
-  orderItem: { createMany: async ({ data }: { data: Record<string, unknown>[] }) => { db.items.push(...data); } },
+  orderItem: {
+    update: async ({ data }: { data: Record<string, unknown> }) => { Object.assign(db.items[0], data); },
+    createMany: async ({ data }: { data: Record<string, unknown>[] }) => { db.items.push(...data); },
+  },
   orderItemAddon: {
     createMany: async ({ data }: { data: Row[] }) => { db.addons.push(...data); },
     findMany: async () => db.addons,
@@ -37,7 +40,7 @@ jest.mock("query-string", () => ({}));
 jest.mock("@/lib/whatsapp", () => ({ sendOrderConfirmation: (...args: unknown[]) => confirm(...args) }));
 jest.mock("./reservations", () => ({ reserveOrderStock: jest.fn() }));
 
-import { submitQuickOrder, type QuickOrderData } from "./quick-order";
+import { submitQuickOrder, submitQuickOrderItems, type QuickOrderData } from "./quick-order";
 
 const input = { fullName: "زبون تجربة", phoneNumber: "07701234567", governorate: "Baghdad", address: "الكرادة ٦٢", quantity: 1 } as QuickOrderData;
 const send = (addons: { addonId: string; qty: number }[]) => submitQuickOrder(input, PID, { canMerge: async () => true }, addons);
@@ -66,4 +69,36 @@ it("keeps the saved count and leaves a note when the repeat asks for another cou
   await send([{ addonId: ADDON, qty: 3 }]);
   expect(db.order!.totalPrice).toBe(39);
   expect(db.order!.notes).toContain("مطلوبة ×3 والمسجَّل ×2");
+});
+
+describe("add-ons only", () => {
+  const { quantity: _quantity, ...customer } = input;
+  const sendOnly = (addons: { addonId: string; qty: number }[]) =>
+    submitQuickOrderItems(customer, [{ productId: PID, quantity: 0, addons }], { canMerge: async () => true });
+
+  it("charges the add-ons and delivery without the product", async () => {
+    await sendOnly([{ addonId: ADDON, qty: 2 }]);
+    expect(db.order).toMatchObject({ totalPrice: 12, quantity: 0 });
+    expect(db.items[0]).toMatchObject({ qty: 0, lineTotal: 0 });
+    expect(confirm.mock.calls[0][0]).toMatchObject({ product: "باكيت شناطات ×2", quantity: 2 });
+  });
+
+  it("needs at least one add-on", async () => {
+    await expect(sendOnly([])).rejects.toThrow();
+  });
+
+  it("adds the product for real when the customer then orders it", async () => {
+    await sendOnly([{ addonId: ADDON, qty: 2 }]);
+    expect((await send([])).kind).toBe("merged");
+    expect(db.items).toHaveLength(1);
+    expect(db.items[0]).toMatchObject({ qty: 1, lineTotal: 27 });
+    expect(db.order).toMatchObject({ totalPrice: 39, quantity: 1 });
+    expect(db.order!.notes ?? "").not.toContain("طلب مكرّر");
+  });
+
+  it("does not drop the product when add-ons are ordered later", async () => {
+    await send([]);
+    await sendOnly([{ addonId: ADDON, qty: 2 }]);
+    expect(db.order).toMatchObject({ totalPrice: 39, quantity: 1 });
+  });
 });

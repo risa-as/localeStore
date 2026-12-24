@@ -30,7 +30,7 @@ export async function createUpdateReview(
     });
 
     if (!product) throw new Error(t("productNotFound"));
-    const purchase = await prisma.orderItem.findFirst({ where: { productId: review.productId, order: { userId: session.user.id, status: { in: ["completed", "completedAccountant"] } } }, select: { orderId: true } });
+    const purchase = await prisma.orderItem.findFirst({ where: { productId: review.productId, qty: { gt: 0 }, order: { userId: session.user.id, status: { in: ["completed", "completedAccountant"] } } }, select: { orderId: true } });
     const verified = Boolean(purchase);
 
     // Check if user already reviewed

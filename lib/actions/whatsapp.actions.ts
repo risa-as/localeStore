@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "@/db/prisma";
+import { orderLinesText } from "@/lib/orders/order-lines";
 import { requireStaff as requireCurrentStaff } from "@/lib/authorization";
 import {
   sendWaText,
@@ -162,7 +163,7 @@ export async function getWaThread(conversationId: string) {
       isArchived: true,
       totalPrice: true,
       createdAt: true,
-      orderitems: { select: { name: true, qty: true } },
+      orderitems: { select: { name: true, qty: true, addons: { select: { name: true, qty: true } } } },
     },
   });
 
@@ -190,7 +191,7 @@ export async function getWaThread(conversationId: string) {
       isArchived: o.isArchived,
       totalPrice: Number(o.totalPrice),
       createdAt: o.createdAt.toISOString(),
-      items: o.orderitems.map((i) => `${i.name} × ${i.qty}`).join(" + "),
+      items: orderLinesText(o.orderitems),
     })),
   };
 }

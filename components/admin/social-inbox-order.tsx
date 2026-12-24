@@ -22,7 +22,11 @@ type Scope = { pageId: string; platform: SocialPlatform; handle: string };
 type Fields = { phoneNumber: string; governorate: string; address: string };
 type DraftLine = { product: InboxProduct; quantity: number; selectedColor: string;
   /** الإضافات المختارة: { addonId: العدد } */
-  addons: Record<string, number> };
+  addons: Record<string, number>;
+  /** «إضافات فقط»: المنتج نفسه لا يُرسل ولا يُحسب سعره. */
+  addonsOnly?: boolean };
+type LineChanges = Partial<Pick<DraftLine, "quantity" | "selectedColor" | "addons" | "addonsOnly">>;
+const lineQuantity = (line: DraftLine) => line.addonsOnly ? 0 : line.quantity;
 const control = "w-full rounded-[10px] border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 const fieldError = "text-xs leading-normal text-destructive";
 const productColumns = "lg:grid-cols-[minmax(0,1fr)_5.5rem_5rem_5.5rem_2rem]";
@@ -64,7 +68,7 @@ export default function SocialInboxOrder({ scope, suggestedProduct, disabled, on
     setDraft(previous => previous.length >= MAX_QUICK_ORDER_PRODUCTS || previous.some(line => line.product.id === item.id)
       ? previous : [...previous, draftLine(item, previous.length ? 1 : initialQuantity)]);
   }
-  function editLine(id: string, changes: Partial<Pick<DraftLine, "quantity" | "selectedColor" | "addons">>) {
+  function editLine(id: string, changes: LineChanges) {
     setDraft(previous => previous.map(line => line.product.id === id ? { ...line, ...changes } : line));
   }
   async function prepare() {
@@ -109,12 +113,14 @@ export default function SocialInboxOrder({ scope, suggestedProduct, disabled, on
   const reviewWarnings = warnings.filter(warning => !warning.startsWith("لم أجد عنواناً بصيغة واضحة") && !warning.startsWith("اقتُرح العنوان من نص الرسالة"));
   const lines = quickOrderLinesSchema.safeParse(draft.map(line => {
     const addons = chosenAddons(line);
-    return { productId: line.product.id, quantity: line.quantity, selectedColor: line.selectedColor, ...(addons.length ? { addons } : {}) };
+    return { productId: line.product.id, quantity: lineQuantity(line), selectedColor: line.selectedColor, ...(addons.length ? { addons } : {}) };
   }));
   const lineIssue = lines.error?.issues[0];
-  const validColors = draft.every(({ product, selectedColor }) => !product.colors?.length || product.colors.includes(selectedColor));
-  const canApprove = ready && validation.success && !invalidGovernorate && lines.success && validColors;
-  const itemsPrice = computeItemsPriceTotal(draft.map(({ product, quantity }) => ({ productId: product.id, unitPrice: product.price, quantity })), new Map(draft.map(({ product }) => [product.id, product.offers])));
+  const validColors = draft.every(({ product, selectedColor, addonsOnly }) => addonsOnly || !product.colors?.length || product.colors.includes(selectedColor));
+  // خانة كمية فارغة ليست «إضافات فقط» — يجب اختيارها صراحة.
+  const validQuantities = draft.every(line => line.addonsOnly || line.quantity >= 1);
+  const canApprove = ready && validation.success && !invalidGovernorate && lines.success && validColors && validQuantities;
+  const itemsPrice = computeItemsPriceTotal(draft.map(line => ({ productId: line.product.id, unitPrice: line.product.price, quantity: lineQuantity(line) })), new Map(draft.map(({ product }) => [product.id, product.offers])));
   const shippingPrice = draft.length ? Math.max(...draft.map(({ product }) => product.shippingPrice)) : 0;
   const draftAddonsTotal = draft.reduce((sum, line) => sum + addonsTotal(line), 0);
   const draftIds = new Set(draft.map(line => line.product.id));
@@ -260,7 +266,7 @@ export default function SocialInboxOrder({ scope, suggestedProduct, disabled, on
         </div>
         <footer className="relative shrink-0 space-y-1.5 border-t bg-muted/30 px-3 py-2.5 sm:px-4">
           {error && <p role="alert" className="max-h-20 overflow-auto text-xs text-destructive">{error}</p>}
-          {!error && draft.length > 0 && (lineIssue || !validColors) && <p className={fieldError}>{lineIssue?.path.length === 0 ? lineIssue.message : "تحقق من كمية المنتجات واللون المطلوب."}</p>}
+          {!error && draft.length > 0 && (lineIssue || !validColors || !validQuantities) && <p className={fieldError}>{validQuantities && lineIssue?.path.length === 0 ? lineIssue.message : "تحقق من كمية المنتجات واللون المطلوب."}</p>}
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 space-y-0.5">
               <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">الإجمالي التقديري
@@ -282,22 +288,23 @@ export default function SocialInboxOrder({ scope, suggestedProduct, disabled, on
 }
 
 function DraftProductRow({ line, pending, onChange, onRemove }: {
-  line: DraftLine; pending: boolean; onChange: (changes: Partial<Pick<DraftLine, "quantity" | "selectedColor" | "addons">>) => void; onRemove: () => void;
+  line: DraftLine; pending: boolean; onChange: (changes: LineChanges) => void; onRemove: () => void;
 }) {
-  const { product, quantity, selectedColor } = line;
-  const short = quantity > product.available;
-  const subtotal = quantity > 0 ? money(computeOrderPricing({ quantity, unitPrice: product.price, shippingPrice: 0, offers: product.offers }).itemsPrice) : "—";
+  const { product, quantity, selectedColor, addonsOnly } = line;
+  const short = !addonsOnly && quantity > product.available;
+  const subtotal = addonsOnly ? "—" : quantity > 0 ? money(computeOrderPricing({ quantity, unitPrice: product.price, shippingPrice: 0, offers: product.offers }).itemsPrice) : "—";
   return <li className={`grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-2 p-2.5 ${productColumns}`}>
     <div className="col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-2 lg:col-span-1">
       <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-muted text-muted-foreground">
         {product.image ? <Image src={product.image} alt="" width={36} height={36} className="size-full object-cover" unoptimized loading="lazy" /> : <Package aria-hidden="true" className="size-4" />}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="break-words text-sm font-medium leading-snug">{product.name}</p>
+        <p className={`break-words text-sm font-medium leading-snug ${addonsOnly ? "text-muted-foreground line-through" : ""}`}>{product.name}</p>
         {short && <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{product.available > 0 ? "المتاح " + product.available + " فقط" : "غير متوفر"}</p>}
       </div>
     </div>
-    <div className="grid h-8 grid-cols-[1.625rem_minmax(0,1fr)_1.625rem] overflow-hidden rounded-[10px] border bg-background max-lg:col-start-1 max-lg:row-start-2">
+    {addonsOnly ? <span className="text-center text-xs text-muted-foreground max-lg:col-start-1 max-lg:row-start-2">بدون</span>
+    : <div className="grid h-8 grid-cols-[1.625rem_minmax(0,1fr)_1.625rem] overflow-hidden rounded-[10px] border bg-background max-lg:col-start-1 max-lg:row-start-2">
       <button type="button" className="grid place-items-center hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-40" aria-label={"زيادة كمية " + product.name}
         onClick={() => onChange({ quantity: Math.max(0, Math.floor(quantity)) + 1 })}><Plus className="size-3.5" /></button>
       <input required type="number" min={1} step={1} inputMode="numeric" dir="ltr" value={quantity || ""} aria-label={"كمية " + product.name}
@@ -305,9 +312,9 @@ function DraftProductRow({ line, pending, onChange, onRemove }: {
         className="h-full w-full min-w-0 appearance-none border-x bg-transparent text-center text-xs tabular-nums outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
       <button type="button" className="grid place-items-center hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-40" disabled={quantity <= 1}
         aria-label={"تقليل كمية " + product.name} onClick={() => onChange({ quantity: Math.max(1, Math.floor(quantity) - 1) })}><Minus className="size-3.5" /></button>
-    </div>
+    </div>}
     <div className="min-w-0 max-lg:col-start-2 max-lg:row-start-2">
-      {product.colors?.length ? <AppSelect size="sm" className="max-w-32 [&>button]:rounded-[10px]" aria-label={"لون " + product.name} value={selectedColor} disabled={pending}
+      {!addonsOnly && product.colors?.length ? <AppSelect size="sm" className="max-w-32 [&>button]:rounded-[10px]" aria-label={"لون " + product.name} value={selectedColor} disabled={pending}
         onValueChange={value => onChange({ selectedColor: value })} placeholder="اختر اللون" options={product.colors.map(color => ({ value: color, label: color }))} />
         : <span className="hidden text-center text-xs text-muted-foreground lg:block" aria-hidden="true">—</span>}
     </div>
@@ -315,6 +322,7 @@ function DraftProductRow({ line, pending, onChange, onRemove }: {
     <Button type="button" size="icon" variant="ghost" className="size-8 justify-self-end rounded-[10px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive max-lg:col-start-3 max-lg:row-start-1"
       aria-label={"إزالة " + product.name} onClick={onRemove}><Trash2 className="size-3.5" /></Button>
     {!!product.addons?.length && <AddonPicker addons={product.addons} value={line.addons} pending={pending}
+      addonsOnly={!!addonsOnly} onAddonsOnlyChange={value => onChange({ addonsOnly: value })}
       onChange={addons => onChange({ addons })} />}
   </li>;
 }
@@ -323,7 +331,8 @@ function DraftProductRow({ line, pending, onChange, onRemove }: {
  * إضافات المنتج داخل سطره — صفوف بنفس أعمدة جدول المنتجات: الاسم والتفاصيل تحت
  * «المنتج»، عداد مثل عداد الكمية تحت «الكمية»، ومبلغ الإضافة تحت «المبلغ».
  */
-function AddonPicker({ addons, value, pending, onChange }: {
+function AddonPicker({ addons, value, pending, onChange, addonsOnly, onAddonsOnlyChange }: {
+  addonsOnly: boolean; onAddonsOnlyChange: (value: boolean) => void;
   addons: NonNullable<InboxProduct["addons"]>; value: Record<string, number>; pending: boolean;
   onChange: (next: Record<string, number>) => void;
 }) {
@@ -338,6 +347,10 @@ function AddonPicker({ addons, value, pending, onChange }: {
       <Sparkles aria-hidden="true" className="size-3.5 text-amber-500" />
       <span>إضافات المنتج</span>
       {chosen > 0 && <span className="ms-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold leading-none text-emerald-700 dark:text-emerald-400">{chosen} مختارة</span>}
+      <label className="ms-auto flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
+        <input type="checkbox" className="size-3.5 accent-primary" checked={addonsOnly} disabled={pending} onChange={event => onAddonsOnlyChange(event.target.checked)} />
+        إضافات فقط بدون المنتج
+      </label>
     </p>
     <ul className="space-y-1 px-1.5 pb-2 pt-2">
       {addons.map(addon => {

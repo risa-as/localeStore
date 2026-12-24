@@ -245,6 +245,8 @@ async function loadProductOrders(
   const items = await prisma.orderItem.findMany({
     where: {
       productId: { in: [...new Set(productIds)] },
+      // «إضافات فقط» ليست طلباً للمنتج — لا تُنسب لحملته.
+      qty: { gt: 0 },
       order: {
         status: { in: [...REAL_ORDER_STATUSES] },
         isArchived: false,

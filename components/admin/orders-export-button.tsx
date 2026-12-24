@@ -1,5 +1,6 @@
 "use client";
 
+import { isAddonsOnly, orderPieces } from "@/lib/orders/order-lines";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getAllOrdersForExport } from "@/lib/actions/order.actions";
@@ -32,8 +33,8 @@ export default function OrdersExportButton({
                 "رقم الهاتف الثانوي": order.phoneNumber,
                 "المحافظة": tGov(order.governorate as any),
                 "المنطقة": order.address,
-                "نوع البضاعه": order.orderitems.map((item: any) => [item.name, ...(item.addons ?? []).map((a: any) => `+ ${a.name} ×${a.qty}`)].join(" ")).join(", "),
-                "عدد القطع": order.orderitems[0]?.qty,
+                "نوع البضاعه": order.orderitems.map((item: any) => [isAddonsOnly(item) ? "إضافات فقط:" : item.name, ...(item.addons ?? []).map((a: any) => `+ ${a.name} ×${a.qty}`)].join(" ")).join(", "),
+                "عدد القطع": order.orderitems[0]?.qty || orderPieces(order.orderitems),
                 "السعر مع التوصيل": order.totalPrice * 1000,
                 "حجم الطلب": "عادي",
                 "الملاحظات": order.notes || "",

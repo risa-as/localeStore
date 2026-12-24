@@ -90,6 +90,54 @@ export async function resolveAddonSelection(
   });
 }
 
+/** الإضافات المفعّلة لمنتجات مع المتبقي — لمنتقيات لوحة الإدارة. */
+export async function loadAddonOptions(productIds: string[]) {
+  const out = new Map<string, { id: string; name: string; price: number; remaining: number }[]>();
+  if (!productIds.length) return out;
+  const addons = await prisma.productAddon.findMany({
+    where: { productId: { in: productIds }, isActive: true },
+    orderBy: { sortOrder: "asc" },
+    select: { id: true, productId: true, name: true, price: true, stock: true },
+  });
+  const remaining = await getAddonRemaining(addons);
+  for (const a of addons) {
+    const list = out.get(a.productId) ?? [];
+    list.push({ id: a.id, name: a.name, price: Number(a.price), remaining: remaining.get(a.id) ?? a.stock });
+    out.set(a.productId, list);
+  }
+  return out;
+}
+
+/**
+ * تعديل الموظف لإضافات طلب محفوظ: تغيير العدد (صفر = حذف) وإلحاق إضافات جديدة
+ * بلقطة سعرها وكلفتها الحاليين. الموجودة تحتفظ بسعرها وكلفتها وقت الطلب.
+ */
+export async function applyOrderAddonEdits(
+  tx: Tx,
+  orderId: string,
+  updates: { id: string; qty: number }[] = [],
+  adds: { productId: string; addonId: string; qty: number }[] = [],
+) {
+  if (!updates.length && !adds.length) return false;
+  const rows = new Map((await tx.orderItemAddon.findMany({ where: { orderId }, select: { id: true, productId: true, addonId: true } })).map((r) => [r.id, r]));
+  for (const { id, qty } of updates) {
+    if (!rows.has(id)) throw new Error("تغيّرت إضافات الطلب. أعد فتحه قبل حفظ التعديل.");
+    if (qty === 0) {
+      await tx.orderItemAddon.delete({ where: { id } });
+      rows.delete(id);
+    } else await tx.orderItemAddon.update({ where: { id }, data: { qty } });
+  }
+  const taken = new Set([...rows.values()].map((r) => `${r.productId}:${r.addonId}`));
+  for (const { productId, addonId, qty } of adds) {
+    const key = `${productId}:${addonId}`;
+    if (taken.has(key)) throw new Error("إحدى الإضافات موجودة في الطلب بالفعل. أعد فتحه لتعديل عددها.");
+    taken.add(key);
+    const [row] = await resolveAddonSelection(tx, productId, [{ addonId, qty }]);
+    await tx.orderItemAddon.create({ data: { ...row, orderId, productId } });
+  }
+  return true;
+}
+
 /** مجموع إضافات طلب محفوظ (للإجمالي عند إعادة الحساب). */
 export async function orderAddonsRevenue(tx: Tx, orderId: string): Promise<number> {
   const rows = await tx.orderItemAddon.findMany({ where: { orderId }, select: { price: true, costPrice: true, qty: true } });

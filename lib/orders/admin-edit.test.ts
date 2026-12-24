@@ -87,3 +87,71 @@ it("rejects a product already in the order or a color removed from the catalog b
     expect(tx.order.update).not.toHaveBeenCalled();
   }
 });
+
+describe("add-ons in the order editor", () => {
+  const rowId = "5a1f0c1e-5f0e-4c39-9a43-0d6e0b5f9a11";
+  const addonId = "0b8f7a52-6c0e-4a57-8d5a-0f8c1de0c222";
+  type Row = { id: string; productId: string; addonId: string | null; name: string; price: number; costPrice: number; qty: number };
+  const base = { ...input, status: "home", addedOrderItems: [], quantity: 1, totalPrice: "0" };
+
+  /** منتج بـ 27 مع باكيتين بـ 3.5 وتوصيل 5 = 39. */
+  function orderWithAddons(rows: Row[], total = 39, qty = 1) {
+    const item = { productId: currentId, qty, price: 27, lineTotal: 27 * qty, name: "كابسة", selectedColor: null };
+    const tx = {
+      $queryRaw: jest.fn(),
+      order: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ status: "home", orderitems: [{ ...item }], shippingPrice: 5, totalPrice: total }),
+        update: jest.fn(),
+      },
+      orderItem: {
+        update: jest.fn(({ data }: { data: object }) => Object.assign(item, data)),
+        findMany: jest.fn(async () => [item]),
+      },
+      orderItemAddon: {
+        findMany: jest.fn(async () => rows),
+        update: jest.fn(({ where, data }: { where: { id: string }; data: object }) => Object.assign(rows.find(r => r.id === where.id)!, data)),
+        delete: jest.fn(({ where }: { where: { id: string } }) => rows.splice(rows.findIndex(r => r.id === where.id), 1)),
+        create: jest.fn(({ data }: { data: Row }) => rows.push(data)),
+      },
+      productAddon: { findMany: jest.fn().mockResolvedValue([{ id: addonId, name: "قفازات", price: 2, costPrice: 1, isActive: true }]) },
+      wholesaleOrder: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    (prisma.$transaction as unknown as jest.Mock).mockImplementationOnce((work: (t: typeof tx) => Promise<unknown>) => work(tx));
+    return { tx, item };
+  }
+  const packs = (qty = 2): Row => ({ id: rowId, productId: currentId, addonId: null, name: "باكيت", price: 3.5, costPrice: 3, qty });
+  const saved = (tx: { order: { update: jest.Mock } }) => tx.order.update.mock.calls[0][0].data;
+  const edit = (extra: object) => updateOrder({ ...base, shippingPrice: "5", ...extra } as Parameters<typeof updateOrder>[0]);
+
+  it("changes the count, removes and adds, and follows the total", async () => {
+    let { tx } = orderWithAddons([packs()]);
+    expect(await edit({ addonUpdates: [{ id: rowId, qty: 4 }] })).toMatchObject({ success: true });
+    expect(saved(tx).totalPrice).toBe(46);
+
+    ({ tx } = orderWithAddons([packs()]));
+    await edit({ addonUpdates: [{ id: rowId, qty: 0 }], addonAdds: [{ productId: currentId, addonId, qty: 3 }] });
+    expect(saved(tx).totalPrice).toBe(38);
+  });
+
+  it("keeps a manual discount when the count changes", async () => {
+    const { tx } = orderWithAddons([packs()], 36);
+    await edit({ addonUpdates: [{ id: rowId, qty: 4 }] });
+    expect(saved(tx)).toMatchObject({ totalPrice: 43, manualDiscount: 3 });
+  });
+
+  it("charges only add-ons and delivery for an add-ons-only order", async () => {
+    const { tx, item } = orderWithAddons([packs()]);
+    expect(await edit({ orderItems: [{ productId: currentId, qty: 0 }] })).toMatchObject({ success: true });
+    expect(item).toMatchObject({ qty: 0, lineTotal: 0 });
+    expect(saved(tx)).toMatchObject({ totalPrice: 12, quantity: 0 });
+  });
+
+  it("refuses a line with neither units nor add-ons, and a stale add-on row", async () => {
+    const empty = orderWithAddons([]);
+    expect(await edit({ orderItems: [{ productId: currentId, qty: 0 }] })).toMatchObject({ success: false, message: expect.stringContaining("بلا قطع ولا إضافات") });
+    expect(empty.tx.order.update).not.toHaveBeenCalled();
+    const stale = orderWithAddons([]);
+    expect(await edit({ addonUpdates: [{ id: rowId, qty: 1 }] })).toMatchObject({ success: false, message: expect.stringContaining("أعد فتحه") });
+    expect(stale.tx.order.update).not.toHaveBeenCalled();
+  });
+});

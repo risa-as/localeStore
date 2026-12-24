@@ -13,7 +13,8 @@ export async function reserveOrderStock(tx: Transaction, orderId: string) {
     await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${item.productId}::uuid FOR UPDATE`;
     const product = await tx.product.findUniqueOrThrow({ where: { id: item.productId }, select: { isArchived: true } });
     if (product.isArchived) throw new Error(`المنتج لم يعد متاحاً: ${item.name}`);
-    if (item.qty < 1) throw new Error(`كمية غير صالحة: ${item.name}`);
+    // صفر = «إضافات فقط»: لا يحجز شيئاً من مخزون المنتج.
+    if (item.qty < 0) throw new Error(`كمية غير صالحة: ${item.name}`);
   }
   await tx.order.update({ where: { id: orderId }, data: { reservationExpiresAt: new Date(Date.now() + 18 * 3600000) } });
 }

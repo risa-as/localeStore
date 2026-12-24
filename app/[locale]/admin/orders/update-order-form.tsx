@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -23,11 +23,12 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { searchOrderProducts, updateOrder } from "@/lib/actions/order.actions";
+import OrderItemAddons, { type AddonOption, type DraftAddon } from "@/components/admin/order-item-addons";
+import { getOrderAddonOptions, searchOrderProducts, updateOrder } from "@/lib/actions/order.actions";
 import { updateOrderSchema } from "@/lib/validators";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Plus, Search, Trash2 } from "lucide-react";
-import { computeOrderPricing } from "@/lib/pricing";
+import { computeLineTotal } from "@/lib/pricing";
 import { formatCurrency } from "@/lib/utils";
 
 type Order = z.infer<typeof updateOrderSchema>;
@@ -41,8 +42,8 @@ type DraftItem = {
     lineTotal?: number | null;
     selectedColor?: string | null;
     catalog?: CatalogProduct;
-    /** إضافات الزبون (للعرض والإجمالي فقط؛ حذف المنتج يحذف إضافاته). */
-    addons?: { id: string; name: string; qty: number; price: number | string; soldOut?: boolean }[];
+    /** إضافات المنتج (حذف المنتج يحذف إضافاته). كمية المنتج صفر = «إضافات فقط». */
+    addons?: DraftAddon[];
 };
 
 export default function UpdateOrderForm({
@@ -68,6 +69,15 @@ export default function UpdateOrderForm({
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<CatalogProduct[] | null>(null);
     const [isSearching, startSearch] = useTransition();
+    const [addonOptions, setAddonOptions] = useState<Record<string, AddonOption[]>>({});
+    const itemIds = items.map(item => item.productId).sort().join(",");
+    useEffect(() => {
+        if (!itemIds) return;
+        let active = true;
+        // غير حاجز: تعذّر الجلب يُخفي أزرار الإلحاق فقط، ويبقى تعديل الإضافات المحفوظة.
+        getOrderAddonOptions(itemIds.split(",")).then(options => { if (active) setAddonOptions(options); }).catch(() => {});
+        return () => { active = false; };
+    }, [itemIds]);
     const addonsSum = (item: DraftItem) => (item.addons ?? []).reduce((s, a) => s + Number(a.price) * a.qty, 0);
     const subtotal = (lines: DraftItem[]) => lines.reduce(
         (sum, item) => sum + (item.lineTotal ?? item.price * item.qty) + addonsSum(item), 0,
@@ -102,11 +112,14 @@ export default function UpdateOrderForm({
 
     const handleQtyChange = (item: DraftItem, qty: number) => {
         const original = initialItems.find(initial => initial.productId === item.productId);
-        const lineTotal = original && original.qty === qty ? original.lineTotal : computeOrderPricing({
-            quantity: qty, unitPrice: item.price, shippingPrice: 0, offers: item.offersSnapshot,
-        }).itemsPrice;
+        const lineTotal = original && original.qty === qty ? original.lineTotal : computeLineTotal({
+            quantity: qty, unitPrice: item.price, offers: item.offersSnapshot,
+        });
         changeItems(items.map(line => line.productId === item.productId ? { ...line, qty, lineTotal } : line));
     };
+
+    const handleAddonsChange = (item: DraftItem, addons: DraftAddon[]) =>
+        changeItems(items.map(line => line.productId === item.productId ? { ...line, addons } : line));
 
     const search = () => {
         const name = query.trim();
@@ -133,22 +146,33 @@ export default function UpdateOrderForm({
 
     const removedIds = initialItems.filter(item => !items.some(line => line.productId === item.productId))
         .map(item => item.productId);
-    const missingColor = items.some(item => item.catalog?.colors.length && !item.selectedColor);
+    const missingColor = items.some(item => item.qty > 0 && item.catalog?.colors.length && !item.selectedColor);
+    const emptyLine = items.some(item => item.qty === 0 && !item.addons?.length);
 
     const onSubmit = (values: Order) => {
-        if (isPending || missingColor) return;
+        if (isPending || missingColor || emptyLine) return;
         startTransition(async () => {
             const orderItems = items.filter(item => !item.catalog &&
                 initialItems.find(initial => initial.productId === item.productId)?.qty !== item.qty)
                 .map(({ productId, qty }) => ({ productId, qty }));
             const addedOrderItems = items.filter(item => item.catalog)
                 .map(({ productId, qty, selectedColor }) => ({ productId, qty, selectedColor }));
+            // إضافات المنتجات المحذوفة تُحذف معها في الخادم.
+            const savedAddons = new Map(initialItems.filter(item => !removedIds.includes(item.productId))
+                .flatMap(item => (item.addons ?? []).map(a => [a.id, a.qty] as const)));
+            const draftAddons = new Map(items.flatMap(item => (item.addons ?? []).map(a => [a.id, a.qty] as const)));
+            const addonUpdates = [...savedAddons].filter(([id, qty]) => draftAddons.get(id) !== qty)
+                .map(([id]) => ({ id, qty: draftAddons.get(id) ?? 0 }));
+            const addonAdds = items.flatMap(item => (item.addons ?? []).filter(a => a.id.startsWith("new:"))
+                .map(a => ({ productId: item.productId, addonId: a.addonId!, qty: a.qty })));
             const res = await updateOrder({
                 ...values,
                 orderItems,
                 addedOrderItems,
+                addonUpdates,
+                addonAdds,
                 removedProductIds: removedIds,
-                recalculateTotal: !isPriceManual && (orderItems.length + addedOrderItems.length + removedIds.length > 0),
+                recalculateTotal: !isPriceManual && (orderItems.length + addedOrderItems.length + removedIds.length + addonUpdates.length + addonAdds.length > 0),
             });
 
             if (!res.success) {
@@ -274,22 +298,12 @@ export default function UpdateOrderForm({
                             {items.map(item => (
                                 <div key={item.productId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                                     <div className="min-w-0 flex-1">
-                                        <p className="break-words text-sm">{item.name}</p>
+                                        <p className={`break-words text-sm ${item.qty === 0 ? "text-muted-foreground line-through" : ""}`}>{item.name}</p>
                                         {item.catalog && <p className="text-xs leading-5 text-muted-foreground">
                                             {formatCurrency(item.lineTotal ?? item.price * item.qty)}
                                         </p>}
-                                        {!!item.addons?.length && (
-                                            <ul className="mt-1 space-y-0.5">
-                                                {item.addons.map(a => (
-                                                    <li key={a.id} className={`text-xs ${a.soldOut ? "text-red-600" : "text-sky-700 dark:text-sky-400"}`}>
-                                                        + {a.name} ×{a.qty} · {formatCurrency(Number(a.price) * a.qty)}
-                                                        {a.soldOut && " · نفدت"}
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        )}
                                     </div>
-                                    {!!item.catalog?.colors.length && (
+                                    {item.qty > 0 && !!item.catalog?.colors.length && (
                                         <Select value={item.selectedColor ?? ""} disabled={isPending}
                                             onValueChange={selectedColor => setItems(lines => lines.map(line =>
                                                 line.productId === item.productId ? { ...line, selectedColor } : line))}>
@@ -306,7 +320,7 @@ export default function UpdateOrderForm({
                                         min={1}
                                         max={2147483647}
                                         aria-label={t("quantity")}
-                                        disabled={isPending}
+                                        disabled={isPending || item.qty === 0}
                                         className="w-20 text-center"
                                         value={item.qty}
                                         onChange={e => handleQtyChange(item, Math.min(2147483647, Math.max(1, parseInt(e.target.value) || 1)))}
@@ -323,6 +337,15 @@ export default function UpdateOrderForm({
                                     >
                                         <Trash2 className="h-4 w-4" />
                                     </Button>
+                                    <OrderItemAddons
+                                        addons={item.addons ?? []}
+                                        options={addonOptions[item.productId] ?? []}
+                                        addonsOnly={item.qty === 0}
+                                        disabled={isPending}
+                                        onChange={addons => handleAddonsChange(item, addons)}
+                                        onAddonsOnlyChange={only => handleQtyChange(item, only ? 0
+                                            : initialItems.find(initial => initial.productId === item.productId)?.qty || 1)}
+                                    />
                                 </div>
                             ))}
                         </div>
@@ -437,7 +460,7 @@ export default function UpdateOrderForm({
                 />
 
                 <div className="flex justify-end pt-4">
-                    <Button type="submit" disabled={isPending || missingColor}>
+                    <Button type="submit" disabled={isPending || missingColor || emptyLine}>
                         {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         {t("Orders.update")}
                     </Button>

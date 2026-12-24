@@ -1,6 +1,7 @@
 "use server";
 import { submitQuickOrder } from "@/lib/orders/quick-order";
-import { addonsTotals, markAddonStock, orderAddonsRevenue } from "@/lib/addons";
+import { addonsTotals, applyOrderAddonEdits, loadAddonOptions, markAddonStock, orderAddonsRevenue } from "@/lib/addons";
+import { isAddonsOnly, orderLines, orderLinesText, orderPieces } from "@/lib/orders/order-lines";
 import { buildDeliveryNotes } from "@/lib/delivery/notes";
 import { reserveOrderStock } from "@/lib/orders/reservations";
 import { syncModonOrders as syncModonOrdersInternal } from "@/lib/orders/internal-operations";
@@ -27,7 +28,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getDeliveryProvider, type DeliveryOrderInput } from "@/lib/delivery";
 import { buildFefoContexts, saleKey } from "@/lib/fefo-cogs";
-import { computeItemsPriceTotal, computeOrderPricing, toIqdAmount } from "@/lib/pricing";
+import { computeItemsPriceTotal, computeLineTotal, computeOrderPricing, toIqdAmount } from "@/lib/pricing";
 import { sendCAPIEvent } from "@/lib/actions/facebook.actions";
 import { splitRemoteByStart } from "@/lib/delivery/remote-history";
 import { sendOrderConfirmation, sendOrderReturned } from "@/lib/whatsapp";
@@ -57,13 +58,13 @@ async function notifyOrderState(
   try {
     const order = await prisma.order.findUnique({
       where: { id: orderId },
-      include: { orderitems: true },
+      include: { orderitems: { include: { addons: { select: { name: true, qty: true } } } } },
     });
     if (!order) return;
 
     const productNames =
-      order.orderitems.map((i) => i.name).join(" + ") || "طلب إلكتروني";
-    const quantity = order.orderitems.reduce((acc, i) => acc + i.qty, 0);
+      orderLines(order.orderitems).map((i) => i.name).join(" + ") || "طلب إلكتروني";
+    const quantity = orderPieces(order.orderitems);
     const shippingPrice = Number(order.shippingPrice);
     const itemsPrice = Number(order.totalPrice) - shippingPrice;
 
@@ -91,16 +92,19 @@ function buildDeliveryInput(o: {
   quantity?: number | null;
   totalPrice?: Prisma.Decimal | number | string | null;
   notes?: string | null;
-  orderitems?: { name: string; selectedColor?: string | null; addons?: { name: string; qty: number }[] }[] | null;
+  orderitems?: { name: string; qty: number; selectedColor?: string | null; addons?: { name: string; qty: number }[] }[] | null;
 }): DeliveryOrderInput {
   const price = toIqdAmount(o.totalPrice);
   const productNames =
     o.orderitems && o.orderitems.length > 0
       ? o.orderitems
-          .map((i) =>
-            i.selectedColor
-              ? `${i.name} (${i.selectedColor})`
-              : i.name,
+          .flatMap((i) =>
+            // «إضافات فقط»: أسماء الإضافات بدل المنتج الذي لا يُشحن (عددها في الملاحظة).
+            isAddonsOnly(i)
+              ? (i.addons ?? []).map((a) => a.name)
+              : i.selectedColor
+                ? `${i.name} (${i.selectedColor})`
+                : i.name,
           )
           .join(" + ")
       : "طلب إلكتروني";
@@ -109,7 +113,7 @@ function buildDeliveryInput(o: {
     phone: o.phoneNumber ?? "",
     governorate: o.governorate ?? "",
     address: o.address ?? undefined,
-    itemsNumber: o.quantity ?? 1,
+    itemsNumber: o.quantity || orderPieces(o.orderitems ?? []) || 1,
     price,
     productNames,
     // ملاحظة الطلب + اللون + الإضافات وعددها (انظر lib/delivery/notes.ts).
@@ -291,7 +295,8 @@ export async function createOrder(data: z.infer<typeof insertOrderSchema>) {
         const existing = recentOrder.orderitems.find(
           (oi) => oi.productId === item.productId,
         );
-        if (decideItemMerge(existing?.qty, item.qty).kind === "duplicate") {
+        const decision = decideItemMerge(existing?.qty, item.qty).kind;
+        if (decision === "duplicate") {
           duplicateCount += 1;
           notes = appendNote(notes, duplicateNote(item.name, item.qty));
         } else {
@@ -308,7 +313,16 @@ export async function createOrder(data: z.infer<typeof insertOrderSchema>) {
             (oi) => oi.productId === item.productId,
           );
 
-          if (!existingItem) {
+          if (existingItem && decideItemMerge(existingItem.qty, item.qty).kind === "fill") {
+            // كان «إضافات فقط» — الزبون يطلب المنتج نفسه الآن
+            await tx.orderItem.update({
+              where: { orderId_productId: { orderId: recentOrder.id, productId: item.productId } },
+              data: {
+                qty: item.qty, price: item.price, costPrice: item.costPrice, offersSnapshot: item.offers,
+                lineTotal: computeLineTotal({ quantity: item.qty, unitPrice: Number(item.price), offers: item.offers }),
+              },
+            });
+          } else if (!existingItem) {
             // Create new item
             await tx.orderItem.create({
               data: {
@@ -532,6 +546,8 @@ export async function getOrderById(orderId: string) {
       orderitems: {
         include: {
           product: { select: { categories: true } },
+          // بلا كلفة: هذا السجل يصل إلى متصفح الزبون.
+          addons: { select: { id: true, name: true, price: true, qty: true } },
         },
       },
       // لا نُعيد سجل المستخدم كاملاً: `user: true` كان يُخرج `password` (تجزئة
@@ -558,7 +574,7 @@ export async function getThankYouPurchaseData(orderId: string) {
   const order = await prisma.order.findFirst({
     where: { id: orderId },
     include: {
-      orderitems: { include: { product: { select: { categories: true } } } },
+      orderitems: { include: { product: { select: { categories: true } }, addons: { select: { name: true, qty: true } } } },
       user: { select: { email: true } },
     },
   });
@@ -600,10 +616,7 @@ export async function getThankYouPurchaseData(orderId: string) {
       status: order.status,
       totalPrice: toIqdAmount(order.totalPrice),
       shippingPrice: toIqdAmount(order.shippingPrice),
-      items: order.orderitems.map((item) => ({
-        name: item.name,
-        qty: item.qty,
-      })),
+      items: orderLines(order.orderitems),
     },
   };
 }
@@ -877,6 +890,12 @@ export async function searchOrderProducts(query: string) {
   }));
 }
 
+/** إضافات منتجات الطلب التي يمكن إلحاقها من شاشة التعديل. */
+export async function getOrderAddonOptions(productIds: string[]) {
+  await requireStaff();
+  return Object.fromEntries(await loadAddonOptions(z.array(z.string().uuid()).max(100).parse(productIds)));
+}
+
 // Update Order
 export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
   await requireStaff();
@@ -939,15 +958,15 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
         const newItems = additions.map(({ productId, qty, selectedColor }) => {
           const product = byId.get(productId);
           if (!product) throw new Error("أحد المنتجات المختارة لم يعد متاحاً.");
-          if (product.colors.length && (!selectedColor || !product.colors.includes(selectedColor))) {
+          if (qty > 0 && product.colors.length && (!selectedColor || !product.colors.includes(selectedColor))) {
             throw new Error(`اختر لوناً متاحاً للمنتج «${product.name}».`);
           }
           return {
             orderId: order.id, productId, qty, name: product.name, slug: product.slug,
             image: product.images[0] || "/placeholder.jpg",
             price: product.price, costPrice: product.costPrice, shippingPrice: product.shippingPrice,
-            selectedColor: product.colors.length ? selectedColor : null, offersSnapshot: product.offers,
-            lineTotal: computeOrderPricing({ quantity: qty, unitPrice: Number(product.price), shippingPrice: 0, offers: product.offers }).itemsPrice,
+            selectedColor: qty > 0 && product.colors.length ? selectedColor : null, offersSnapshot: product.offers,
+            lineTotal: computeLineTotal({ quantity: qty, unitPrice: Number(product.price), offers: product.offers }),
           };
         });
         await tx.orderItem.createMany({ data: newItems });
@@ -976,10 +995,12 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
                 productId: item.productId,
               },
             },
-            data: { qty: item.qty, lineTotal: computeOrderPricing({ quantity: item.qty, unitPrice: Number(existing.price), shippingPrice: 0, offers: existing.offersSnapshot }).itemsPrice },
+            data: { qty: item.qty, lineTotal: computeLineTotal({ quantity: item.qty, unitPrice: Number(existing.price), offers: existing.offersSnapshot }) },
           });
         }
       }
+
+      const addonsChanged = await applyOrderAddonEdits(tx, order.id, order.addonUpdates, order.addonAdds);
 
       // Recalculate total quantity from updated items
       const updatedItems = await tx.orderItem.findMany({
@@ -1003,8 +1024,10 @@ export async function updateOrder(data: z.infer<typeof updateOrderSchema>) {
       }
       if (itemsChanged) await reallocateDispatchedOrder(tx, order.id);
       changedShippedOrder = !!locked.deliveryTrackingId && locked.status !== "home" &&
-        (itemsChanged || Number(locked.totalPrice) !== freshTotalPrice);
+        (itemsChanged || addonsChanged || Number(locked.totalPrice) !== freshTotalPrice);
       const itemAddons = await tx.orderItemAddon.findMany({ where: { orderId: order.id }, select: { productId: true, name: true, qty: true } });
+      const emptyLine = updatedItems.find((i) => isAddonsOnly(i) && !itemAddons.some((a) => a.productId === i.productId));
+      if (emptyLine) throw new Error(`«${emptyLine.name}» بلا قطع ولا إضافات. اختر إضافة أو أعد كمية المنتج أو احذفه.`);
       freshItems = updatedItems.map((i) => ({
         name: i.name,
         selectedColor: i.selectedColor,
@@ -1510,7 +1533,7 @@ export async function getOrderProfitStats({
             costTotal: true,
             lineTotal: true,
             shippingPrice: true,
-            addons: { select: { price: true, costPrice: true, qty: true } },
+            addons: { select: { name: true, price: true, costPrice: true, qty: true } },
           },
         },
         // بيع جملة؟ (صف منفصل، بلا إعلانات، ومدفوعاته للذمم)
@@ -1643,7 +1666,7 @@ export async function getOrderProfitStats({
         expected: expectedTotal,
         actual: Number(order.totalPrice),
         diff: totalDiff,
-        items: orderItems.map((i) => `${i.name} × ${i.qty}`).join(" + "),
+        items: orderLinesText(orderItems),
       });
     }
 
@@ -1685,7 +1708,8 @@ export async function getOrderProfitStats({
         stats.totalRevenue += revenue;
         stats.totalCost += cost;
         stats.totalProfit += profit;
-        stats.orderCount += 1;
+        // «إضافات فقط» ربحها يُحسب لكنها ليست طلباً للمنتج (كلفة الإعلان لكل طلب).
+        if (item.qty > 0) stats.orderCount += 1;
       } else {
         statsMap.set(statKey, {
           productId: item.productId,
@@ -1694,7 +1718,7 @@ export async function getOrderProfitStats({
           totalRevenue: revenue,
           totalCost: cost,
           totalProfit: profit,
-          orderCount: 1,
+          orderCount: item.qty > 0 ? 1 : 0,
           returnedQty: 0,
           channel,
         });
