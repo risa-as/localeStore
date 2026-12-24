@@ -904,16 +904,6 @@
   color: var(--pa-text-primary);
 }
 .pa-pd-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 8px; }
-.pa-pd-select {
-  height: 32px;
-  max-width: 200px;
-  border: 1px solid var(--pa-border);
-  border-radius: 8px;
-  background: var(--pa-bg-panel);
-  color: var(--pa-text-primary);
-  padding: 0 8px;
-  font-size: 12px;
-}
 .pa-pd-more {
   display: block;
   margin: 10px auto 0;
@@ -934,6 +924,17 @@
 .pa-pd-tabs button { border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 600; color: var(--pa-text-secondary); white-space: nowrap; }
 .pa-pd-tabs button b { margin-inline-start: 3px; font-variant-numeric: tabular-nums; }
 .pa-pd-tabs button[aria-pressed="true"] { background: var(--pa-bg-panel); color: var(--pa-text-primary); box-shadow: 0 1px 2px oklch(0.2 0.01 250 / 0.12); }
+.pa-pd-filter { width: auto; max-width: 270px; height: 36px; padding: 0 10px; border-color: var(--pa-border); background: var(--pa-bg-panel); box-shadow: none; font-size: 12.5px; color: var(--pa-text-primary); }
+.pa-pd-filter:hover { background: var(--pa-row-alt); }
+.pa-pd-filter > .pa-pd-filter-text { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pa-pd-filter-text > svg { color: var(--pa-text-muted); }
+.pa-pd-filter-label { color: var(--pa-text-secondary); }
+.pa-pd-filter-text b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.pa-pd-filter[data-active="true"] { border-color: var(--pa-green); background: var(--pa-green-soft); }
+.pa-pd-filter[data-active="true"] svg { color: var(--pa-green-badge-text); }
+.pa-pd-clear { display: inline-flex; align-items: center; gap: 4px; height: 36px; border-radius: 8px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--pa-text-secondary); }
+.pa-pd-clear:hover { color: var(--pa-danger); background: var(--pa-danger-soft); }
+.pa-pd-sort { margin-inline-start: auto; }
 .pa-pd-osum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin: 12px 0 8px; font-size: 12px; color: var(--pa-text-secondary); }
 .pa-pd-osum b { font-size: 14px; color: var(--pa-text-primary); font-variant-numeric: tabular-nums; }
 .pa-pd-osum button { font-weight: 700; color: var(--pa-danger); text-decoration: underline; text-underline-offset: 3px; }
@@ -954,8 +955,10 @@
 @media (max-width: 700px) {
   .pa-pd-tabs { width: 100%; }
   .pa-pd-tabs button { flex: 1; padding-inline: 4px; }
-  .pa-pd-filters .pa-pd-select { flex: 1 1 130px; }
-  /* كل طلب بطاقة بدل صف عريض */
+  .pa-pd-filters .pa-pd-filter { width: 100%; max-width: none; height: 40px; }
+  .pa-pd-sort { width: 100%; }
+  .pa-pd-clear { width: 100%; justify-content: center; }
+  .pa-pd-filters   /* كل طلب بطاقة بدل صف عريض */
   .pa-pd-otable, .pa-pd-otable tbody { display: block; }
   .pa-pd-otable thead { display: none; }
   .pa-pd-otable tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 0; border-bottom: 1px solid var(--pa-grid-line); }

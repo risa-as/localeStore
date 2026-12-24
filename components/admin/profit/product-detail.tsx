@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ArrowUpDown, ChevronDown, ExternalLink, Megaphone, PackagePlus, X, type LucideIcon } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getOrderCampaignLinks, getProductProfitOrders, type OrderCampaignLinks } from "@/lib/actions/profit-detail.actions";
 import {
   addonCostOf,
@@ -357,19 +358,18 @@ function Orders({ orders, links, campaigns, wholesale }: {
   const hasAddons = orders.some((o) => o.addons.length > 0);
 
   // الحملة والإضافات أولاً، ليعكس عدد كل حالة التصفية المختارة.
-  const matching = useMemo(() => {
-    if (!open) return [];
-    const hits = (o: ProfitOrder) => linkedCampaigns(o, links?.links ?? {});
-    return orders
-      .filter((o) => !campaign || (campaign === "outside" ? hits(o).length === 0 : hits(o).includes(campaign)))
-      .filter((o) => !addon || (addon === "with") === (o.addons.length > 0));
-  }, [open, orders, links, campaign, addon]);
-  const list = useMemo(() => {
-    const has = GROUPS.find((g) => g.key === group)!.has;
-    return matching
-      .filter((o) => has(o.status))
-      .sort((a, b) => (sort === "new" ? b.t - a.t : sort === "high" ? orderProfit(b) - orderProfit(a) : orderProfit(a) - orderProfit(b)));
-  }, [matching, group, sort]);
+  const rows = useMemo(() => (open ? orders.map((o) => ({ o, hits: linkedCampaigns(o, links?.links ?? {}) })) : []), [open, orders, links]);
+  type Row = (typeof rows)[number];
+  const inCampaign = (r: Row, v: string) => !v || (v === "outside" ? r.hits.length === 0 : r.hits.includes(v));
+  const inAddon = (r: Row, v: string) => !v || (v === "with") === (r.o.addons.length > 0);
+  const inGroup = (r: Row) => GROUPS.find((g) => g.key === group)!.has(r.o.status);
+  const matching = rows.filter((r) => inCampaign(r, campaign) && inAddon(r, addon)).map((r) => r.o);
+  const list = matching
+    .filter((o) => GROUPS.find((g) => g.key === group)!.has(o.status))
+    .sort((a, b) => (sort === "new" ? b.t - a.t : sort === "high" ? orderProfit(b) - orderProfit(a) : orderProfit(a) - orderProfit(b)));
+  // عدد كل خيار ضمن الحالة والتصفية الأخرى — أي ما سيظهر فعلاً عند اختياره.
+  const campaignCount = (v: string) => rows.filter((r) => inGroup(r) && inAddon(r, addon) && inCampaign(r, v)).length;
+  const addonCount = (v: string) => rows.filter((r) => inGroup(r) && inCampaign(r, campaign) && inAddon(r, v)).length;
   const change = <T,>(set: (v: T) => void) => (v: T) => { set(v); setShown(PAGE); };
   const total = list.reduce((s, o) => s + orderProfit(o), 0);
   const losing = list.filter((o) => orderProfit(o) < 0).length;
@@ -391,12 +391,24 @@ function Orders({ orders, links, campaigns, wholesale }: {
                 </button>
               ))}
             </div>
-            {campaigns.length > 0 && links && <Filter label="الحملة" value={campaign} onChange={change(setCampaign)}
-              options={[["", "كل الحملات"], ...campaigns.map((c): [string, string] => [c.campaignId, c.campaignName]), ["outside", "خارج الحملات"]]} />}
-            {hasAddons && <Filter label="الإضافات" value={addon} onChange={change(setAddon)}
-              options={[["", "مع وبدون إضافات"], ["with", "مع إضافات"], ["without", "بدون إضافات"]]} />}
-            <Filter label="الترتيب" value={sort} onChange={change((v: string) => setSort(v as Sort))}
-              options={[["new", "الأحدث أولاً"], ["high", "الأعلى ربحاً"], ["low", "الأقل ربحاً"]]} />
+            {campaigns.length > 0 && links && (
+              <Filter icon={Megaphone} label="الحملة" value={campaign} onChange={change(setCampaign)} active={campaign !== ""}
+                options={[["", "الكل"], ...campaigns.map((c): [string, string] => [c.campaignId, c.campaignName]), ["outside", "خارج الحملات"]]}
+                count={campaignCount} />
+            )}
+            {hasAddons && (
+              <Filter icon={PackagePlus} label="الإضافات" value={addon} onChange={change(setAddon)} active={addon !== ""}
+                options={[["", "الكل"], ["with", "مع إضافات"], ["without", "بدون إضافات"]]} count={addonCount} />
+            )}
+            {(campaign || addon) && (
+              <button type="button" className="pa-pd-clear" onClick={() => { setCampaign(""); setAddon(""); setShown(PAGE); }}>
+                <X className="h-3.5 w-3.5" aria-hidden="true" /> مسح التصفية
+              </button>
+            )}
+            <div className="pa-pd-sort">
+              <Filter icon={ArrowUpDown} label="الترتيب" value={sort} onChange={change((v: string) => setSort(v as Sort))}
+                options={[["new", "الأحدث أولاً"], ["high", "الأعلى ربحاً"], ["low", "الأقل ربحاً"]]} />
+            </div>
           </div>
 
           {returned ? (
@@ -470,10 +482,32 @@ function Orders({ orders, links, campaigns, wholesale }: {
   );
 }
 
-function Filter({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+/** Radix لا يقبل قيمة فارغة لخيار، فـ«الكل» ("") تُمرَّر إليه بهذا الاسم. */
+const ALL = "all";
+
+function Filter({ icon: Icon, label, value, onChange, options, active = false, count }: {
+  icon: LucideIcon; label: string; value: string; onChange: (v: string) => void; options: [string, string][];
+  active?: boolean; count?: (v: string) => number;
+}) {
   return (
-    <select aria-label={label} className="pa-pd-select" value={value} onChange={(e) => onChange(e.target.value)}>
-      {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
-    </select>
+    <Select dir="rtl" value={value || ALL} onValueChange={(v) => onChange(v === ALL ? "" : v)}>
+      <SelectTrigger aria-label={label} data-active={active} className="pa-pd-filter">
+        <span className="pa-pd-filter-text">
+          <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="pa-pd-filter-label">{label}</span>
+          <b><SelectValue>{options.find(([v]) => v === value)?.[1]}</SelectValue></b>
+        </span>
+      </SelectTrigger>
+      <SelectContent className="max-w-[min(22rem,calc(100vw-2rem))]">
+        {options.map(([v, text]) => (
+          <SelectItem key={v || ALL} value={v || ALL} className="text-[13px]">
+            <span className="flex items-baseline gap-2">
+              {text}
+              {count && <span className="text-xs tabular-nums text-muted-foreground">{count(v)}</span>}
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
