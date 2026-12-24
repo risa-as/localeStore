@@ -214,7 +214,7 @@ const AdminProductsPage = async (props: {
                       <Image src={product.images[0]} alt={product.name} width={52} height={52} className="h-[52px] w-[52px] rounded-[10px] border bg-background object-cover" unoptimized />
                     ) : <div className="flex h-[52px] w-[52px] items-center justify-center rounded-[10px] border bg-muted/50"><Package className="h-5 w-5 text-muted-foreground" aria-label="بلا صورة" /></div>}</TableCell>
                     <TableCell className="max-w-[250px]">
-                      <Link href={`${baseHref}/${product.id}`} className="block font-semibold leading-6 text-foreground transition hover:text-primary/70 hover:underline">{product.name}</Link>
+                      <span className="block font-semibold leading-6 text-foreground">{product.name}</span>
                       {product.categories?.length > 0 && <span className="mt-1 block text-xs leading-5 text-muted-foreground">{product.categories.join(" · ")}</span>}
                       {(addonStock.get(product.id)?.length ?? 0) > 0 && (() => {
                         const list = addonStock.get(product.id)!;
