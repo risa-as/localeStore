@@ -709,6 +709,9 @@ export async function getAllOrders({
 // Get All Orders For Export (No Pagination)
 /** Shared search/status filter so the summary always matches the listed rows. */
 function buildOrdersFilter(query: string, status?: string) {
+  // معرّف طلب كامل (رابط من صفحة الأرباح): ذلك الطلب وحده، حتى لو كان مؤرشفاً.
+  if (z.string().uuid().safeParse(query).success) return { id: query, wholesale: null, ...(status && status !== "all" ? { status } : {}) };
+
   const filter: Prisma.OrderWhereInput =
     query && query !== "all"
       ? {

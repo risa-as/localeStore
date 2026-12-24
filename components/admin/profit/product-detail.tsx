@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useLocale } from "next-intl";
-import { ChevronDown } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { ChevronDown, ExternalLink } from "lucide-react";
 import { getOrderCampaignLinks, getProductProfitOrders, type OrderCampaignLinks } from "@/lib/actions/profit-detail.actions";
 import {
   addonCostOf,
@@ -86,15 +86,16 @@ export default function ProductDetail({ productId, since, until, product, adCost
 
   if (failed) return <div className="pa-pd"><p className="pa-pd-card pa-pd-muted">تعذّر تحميل تفاصيل الربح. أغلق الصف وافتحه من جديد.</p></div>;
   if (!orders) return <div className="pa-pd" aria-busy="true"><div className="pa-pd-card"><span className="pa-pd-skel" /></div><div className="pa-pd-card"><span className="pa-pd-skel" /></div></div>;
-  return <ProfitDetailView orders={orders} links={links} product={product} adCost={adCost} campaigns={campaigns} />;
+  return <ProfitDetailView orders={orders} links={links} product={product} adCost={adCost} campaigns={campaigns} wholesale={wholesale} />;
 }
 
-export function ProfitDetailView({ orders, links, product, adCost, campaigns }: {
+export function ProfitDetailView({ orders, links, product, adCost, campaigns, wholesale }: {
   orders: ProfitOrder[];
   links: OrderCampaignLinks | null;
   product: { totalQty: number; returnedQty: number };
   adCost: number;
   campaigns: ProductCampaign[];
+  wholesale: boolean;
 }) {
   const totals = useMemo(() => profitTotals(orders), [orders]);
   const addons = useMemo(() => addonProfits(orders), [orders]);
@@ -103,7 +104,7 @@ export function ProfitDetailView({ orders, links, product, adCost, campaigns }: 
       <ProfitSource totals={totals} product={product} adCost={adCost} />
       {campaigns.length > 0 && <Campaigns orders={orders} links={links} campaigns={campaigns} adCost={adCost} />}
       {addons.length > 0 && <Addons rows={addons} totals={totals} />}
-      {orders.length > 0 && <Orders orders={orders} links={links} campaigns={campaigns} />}
+      {orders.length > 0 && <Orders orders={orders} links={links} campaigns={campaigns} wholesale={wholesale} />}
       <p className="pa-pd-note">
         كلفة التوصيل هي المحفوظة في كل طلب من إعدادات التوصيل وقت تسجيله. كلفة البضاعة حسب الدفعات (الأقدم أولاً).
         «هامش بعد الإعلان» في الجدول محسوب من كلفة البضاعة، لا من سعر البيع.
@@ -331,29 +332,48 @@ function Addons({ rows, totals }: { rows: ReturnType<typeof addonProfits>; total
 
 const PAGE = 25;
 type Sort = "new" | "high" | "low";
+type Group = "completed" | "open" | "returned";
+const GROUPS: { key: Group; label: string; has: (s: ProfitStatus) => boolean }[] = [
+  { key: "completed", label: "المكتملة", has: (s) => s === "completed" },
+  { key: "open", label: "لم تكتمل", has: (s) => s === "home" || s === "pending" },
+  { key: "returned", label: "الراجعة", has: (s) => s === "returned" || s === "returnReceived" },
+];
+/** داخل الجدول بلا «د.ع» — العملة مذكورة مرة واحدة فوقه. */
+const amount = (v: number) => money(v).replace(" د.ع", "");
+const minus = (v: number) => (v > 0 ? amount(-v) : "—");
 
-function Orders({ orders, links, campaigns }: { orders: ProfitOrder[]; links: OrderCampaignLinks | null; campaigns: ProductCampaign[] }) {
+function Orders({ orders, links, campaigns, wholesale }: {
+  orders: ProfitOrder[]; links: OrderCampaignLinks | null; campaigns: ProductCampaign[]; wholesale: boolean;
+}) {
   const locale = useLocale();
+  const tGov = useTranslations("Governorates");
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState<"completed" | "open" | "returned">("completed");
+  const [group, setGroup] = useState<Group>("completed");
   const [campaign, setCampaign] = useState("");
   const [addon, setAddon] = useState("");
   const [sort, setSort] = useState<Sort>("new");
   const [shown, setShown] = useState(PAGE);
   const names = useMemo(() => new Map(campaigns.map((c) => [c.campaignId, c.campaignName])), [campaigns]);
+  const hasAddons = orders.some((o) => o.addons.length > 0);
 
-  const list = useMemo(() => {
+  // الحملة والإضافات أولاً، ليعكس عدد كل حالة التصفية المختارة.
+  const matching = useMemo(() => {
     if (!open) return [];
     const hits = (o: ProfitOrder) => linkedCampaigns(o, links?.links ?? {});
     return orders
-      .filter((o) => (status === "completed" ? o.status === "completed"
-        : status === "open" ? o.status === "home" || o.status === "pending"
-        : o.status === "returned" || o.status === "returnReceived"))
       .filter((o) => !campaign || (campaign === "outside" ? hits(o).length === 0 : hits(o).includes(campaign)))
-      .filter((o) => !addon || (addon === "with") === (o.addons.length > 0))
+      .filter((o) => !addon || (addon === "with") === (o.addons.length > 0));
+  }, [open, orders, links, campaign, addon]);
+  const list = useMemo(() => {
+    const has = GROUPS.find((g) => g.key === group)!.has;
+    return matching
+      .filter((o) => has(o.status))
       .sort((a, b) => (sort === "new" ? b.t - a.t : sort === "high" ? orderProfit(b) - orderProfit(a) : orderProfit(a) - orderProfit(b)));
-  }, [open, orders, links, status, campaign, addon, sort]);
+  }, [matching, group, sort]);
   const change = <T,>(set: (v: T) => void) => (v: T) => { set(v); setShown(PAGE); };
+  const total = list.reduce((s, o) => s + orderProfit(o), 0);
+  const losing = list.filter((o) => orderProfit(o) < 0).length;
+  const returned = group === "returned";
 
   return (
     <section className="pa-pd-card">
@@ -364,56 +384,83 @@ function Orders({ orders, links, campaigns }: { orders: ProfitOrder[]; links: Or
       {open && (
         <>
           <div className="pa-pd-filters">
-            <Filter label="الحالة" value={status} onChange={change((v: string) => setStatus(v as typeof status))}
-              options={[["completed", "المكتملة"], ["open", "لم تكتمل (متوقع)"], ["returned", "الراجعة"]]} />
+            <div className="pa-pd-tabs" role="group" aria-label="حالة الطلبات">
+              {GROUPS.map((g) => (
+                <button key={g.key} type="button" aria-pressed={group === g.key} onClick={() => change(setGroup)(g.key)}>
+                  {g.label} <b>{matching.filter((o) => g.has(o.status)).length}</b>
+                </button>
+              ))}
+            </div>
             {campaigns.length > 0 && links && <Filter label="الحملة" value={campaign} onChange={change(setCampaign)}
               options={[["", "كل الحملات"], ...campaigns.map((c): [string, string] => [c.campaignId, c.campaignName]), ["outside", "خارج الحملات"]]} />}
-            <Filter label="الإضافات" value={addon} onChange={change(setAddon)}
-              options={[["", "مع وبدون إضافات"], ["with", "مع إضافات"], ["without", "بدون إضافات"]]} />
+            {hasAddons && <Filter label="الإضافات" value={addon} onChange={change(setAddon)}
+              options={[["", "مع وبدون إضافات"], ["with", "مع إضافات"], ["without", "بدون إضافات"]]} />}
             <Filter label="الترتيب" value={sort} onChange={change((v: string) => setSort(v as Sort))}
-              options={[["new", "الأحدث"], ["high", "الأعلى ربحاً"], ["low", "الأقل ربحاً"]]} />
-            <span className="pa-pd-sub">
-              {list.length} طلب{status !== "returned" && <> · {status === "open" ? "ربح متوقع" : "ربح"} <b>{money(list.reduce((s, o) => s + orderProfit(o), 0))}</b></>}
-            </span>
+              options={[["new", "الأحدث أولاً"], ["high", "الأعلى ربحاً"], ["low", "الأقل ربحاً"]]} />
           </div>
-          <div className="pa-pd-scroll">
-            <table className="pa-pd-table">
-              <thead>
-                <tr><th>الطلب</th><th>القطع</th><th>الإضافات</th><th>سعر الطلب</th><th>التوصيل</th><th>البضاعة</th><th>كلفة الإضافات</th><th>الربح</th><th>الحملة</th></tr>
-              </thead>
-              <tbody>
-                {list.slice(0, shown).map((o) => {
-                  const hits = linkedCampaigns(o, links?.links ?? {});
-                  const profit = orderProfit(o);
-                  const extra = addonProfitOf(o);
-                  return (
-                    <tr key={o.id}>
-                      <td className="pa-pd-tname">
-                        <a href={`/${locale}/order/${o.id}`} target="_blank" rel="noreferrer">{o.customer}</a>
-                        <small><bdi dir="ltr">{dayTime.format(o.t)}</bdi></small>
-                      </td>
-                      <td>{o.qty || "إضافات فقط"}</td>
-                      <td>{o.addons.length ? o.addons.map((a) => `${a.name} ×${a.qty}`).join("، ") : "—"}</td>
-                      <td>{money(o.collected)}</td>
-                      <td>{money(o.delivery)}</td>
-                      <td>{money(o.goodsCost)}</td>
-                      <td>{o.addons.length ? money(addonCostOf(o)) : "—"}</td>
-                      <td className="pa-pd-strong">
-                        {status === "returned" ? <span className="pa-pd-muted">بلا ربح</span> : (
-                          <span style={{ color: tone(profit) }}>{money(profit)}{extra !== 0 && <small>منها {money(extra)} إضافات</small>}</span>
-                        )}
-                      </td>
-                      <td className="pa-pd-tcamp">
-                        {hits.length ? <span title={hits.map((id) => names.get(id)).join(" + ")}>{hits.map((id) => names.get(id)).join(" + ")}</span> : "—"}
-                        {hits.length > 1 && <small>مشترك</small>}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {list.length === 0 && <tr><td colSpan={9} className="pa-pd-muted">لا توجد طلبات بهذه التصفية.</td></tr>}
-              </tbody>
-            </table>
-          </div>
+
+          {returned ? (
+            <p className="pa-pd-osum">الطلبات الراجعة بلا ربح ولا خسارة.</p>
+          ) : list.length > 0 && (
+            <p className="pa-pd-osum">
+              <span>{group === "open" ? "الربح المتوقع" : "الربح"} <b style={{ color: tone(total) }}>{money(total)}</b></span>
+              <span>متوسط الطلب <b>{money(total / list.length)}</b></span>
+              {losing > 0 && (
+                <button type="button" onClick={() => change((v: Sort) => setSort(v))("low")}>{losing} طلب خاسر</button>
+              )}
+              <span className="pa-pd-osum-unit">المبالغ في الجدول بالدينار</span>
+            </p>
+          )}
+
+          {list.length === 0 ? <p className="pa-pd-empty">لا توجد طلبات بهذه التصفية.</p> : (
+            <div className="pa-pd-scroll">
+              <table className="pa-pd-table pa-pd-otable">
+                <thead>
+                  <tr><th>الطلب</th><th>المحتوى</th><th>سعر الطلب</th><th>التوصيل</th><th>البضاعة</th><th>الإضافات</th><th>{group === "open" ? "الربح المتوقع" : "الربح"}</th><th>الحملة</th></tr>
+                </thead>
+                <tbody>
+                  {list.slice(0, shown).map((o) => {
+                    const hits = linkedCampaigns(o, links?.links ?? {});
+                    const label = hits.map((id) => names.get(id)).join(" + ");
+                    const profit = orderProfit(o);
+                    const extra = addonProfitOf(o);
+                    return (
+                      <tr key={o.id} className={!returned && profit < 0 ? "pa-pd-oloss" : undefined}>
+                        <td className="pa-pd-tname">
+                          {/* الجملة تُدار في صفحتها ولا تظهر في صفحة الطلبات. */}
+                          <a href={wholesale ? `/${locale}/admin/wholesale` : `/${locale}/admin/orders?status=all&query=${o.id}`}
+                            target="_blank" rel="noreferrer" title="فتح الطلب في صفحة الطلبات">
+                            {o.customer} <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                          <small>{tGov.has(o.governorate) ? tGov(o.governorate) : o.governorate} · <bdi dir="ltr">{dayTime.format(o.t)}</bdi></small>
+                        </td>
+                        <td className="pa-pd-ocontent">
+                          <span>{o.qty === 0 ? "إضافات فقط" : o.qty === 1 ? "قطعة واحدة" : o.qty === 2 ? "قطعتان" : `${o.qty} ${o.qty <= 10 ? "قطع" : "قطعة"}`}</span>
+                          {o.addons.map((a, i) => <span key={i} className="pa-pd-chip">{a.name} ×{a.qty}</span>)}
+                        </td>
+                        <td data-label="سعر الطلب" className="pa-pd-oprice">{amount(o.collected)}</td>
+                        <td data-label="التوصيل" className="pa-pd-ocost">{minus(o.delivery)}</td>
+                        <td data-label="البضاعة" className="pa-pd-ocost">{minus(o.goodsCost)}</td>
+                        <td data-label="الإضافات" className="pa-pd-ocost">{minus(addonCostOf(o))}</td>
+                        <td data-label="الربح" className="pa-pd-oprofit">
+                          {returned ? <span className="pa-pd-muted">بلا ربح</span> : (
+                            <span>
+                              <b style={{ color: tone(profit) }}>{amount(profit)}</b>
+                              {extra !== 0 && <small>منها {amount(extra)} من الإضافات</small>}
+                            </span>
+                          )}
+                        </td>
+                        <td data-label="الحملة" className="pa-pd-tcamp">
+                          {hits.length ? <span title={label}>{label}</span> : <span className="pa-pd-muted">{links ? "خارج الحملات" : "—"}</span>}
+                          {hits.length > 1 && <small>مشترك بين {hits.length} حملات</small>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
           {list.length > shown && (
             <button type="button" className="pa-pd-more" onClick={() => setShown(shown + PAGE)}>عرض المزيد ({list.length - shown})</button>
           )}

@@ -928,3 +928,38 @@
 @media (max-width: 700px) {
   .pa-pd { position: sticky; inset-inline-start: 0; width: calc(100vw - 72px); white-space: normal; }
 }
+
+/* ربح كل طلب */
+.pa-pd-tabs { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--pa-border); border-radius: 10px; background: var(--pa-bg-page); }
+.pa-pd-tabs button { border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 600; color: var(--pa-text-secondary); white-space: nowrap; }
+.pa-pd-tabs button b { margin-inline-start: 3px; font-variant-numeric: tabular-nums; }
+.pa-pd-tabs button[aria-pressed="true"] { background: var(--pa-bg-panel); color: var(--pa-text-primary); box-shadow: 0 1px 2px oklch(0.2 0.01 250 / 0.12); }
+.pa-pd-osum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin: 12px 0 8px; font-size: 12px; color: var(--pa-text-secondary); }
+.pa-pd-osum b { font-size: 14px; color: var(--pa-text-primary); font-variant-numeric: tabular-nums; }
+.pa-pd-osum button { font-weight: 700; color: var(--pa-danger); text-decoration: underline; text-underline-offset: 3px; }
+.pa-pd-osum-unit { margin-inline-start: auto; }
+.pa-pd-empty { margin: 0; padding: 24px 0; text-align: center; font-size: 12px; color: var(--pa-text-secondary); }
+.pa-pd-otable td { padding-block: 10px; }
+.pa-pd-otable tbody tr:hover td { background: var(--pa-row-alt); }
+.pa-pd-otable tbody tr.pa-pd-oloss td { background: oklch(0.62 0.18 25 / 0.06); }
+.pa-pd-table.pa-pd-otable .pa-pd-tname > a { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; text-decoration: none; }
+.pa-pd-table.pa-pd-otable .pa-pd-tname > a:hover { text-decoration: underline; }
+.pa-pd-otable .pa-pd-tname svg { color: var(--pa-text-muted); }
+.pa-pd-ocontent > span + span { margin-inline-start: 6px; }
+.pa-pd-chip { display: inline-block; border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600; background: oklch(0.72 0.14 230 / 0.13); color: oklch(0.5 0.12 230); }
+.dark .pa-pd-chip { color: oklch(0.8 0.1 230); }
+.pa-pd-otable .pa-pd-oprice { font-weight: 700; color: var(--pa-text-primary); }
+.pa-pd-otable .pa-pd-ocost { color: var(--pa-text-secondary); }
+.pa-pd-otable .pa-pd-oprofit b { font-size: 14px; font-weight: 800; }
+@media (max-width: 700px) {
+  .pa-pd-tabs { width: 100%; }
+  .pa-pd-tabs button { flex: 1; padding-inline: 4px; }
+  .pa-pd-filters .pa-pd-select { flex: 1 1 130px; }
+  /* كل طلب بطاقة بدل صف عريض */
+  .pa-pd-otable, .pa-pd-otable tbody { display: block; }
+  .pa-pd-otable thead { display: none; }
+  .pa-pd-otable tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 0; border-bottom: 1px solid var(--pa-grid-line); }
+  .pa-pd-otable tbody tr td { border: 0; padding: 4px 6px; white-space: normal; }
+  .pa-pd-otable .pa-pd-tname, .pa-pd-otable .pa-pd-ocontent { grid-column: 1 / -1; }
+  .pa-pd-otable td[data-label]::before { content: attr(data-label); display: block; font-size: 10.5px; font-weight: 500; color: var(--pa-text-secondary); }
+}

@@ -134,6 +134,9 @@ const AdminOrdersPage = async (props: {
       [o.id, o.orderitems.filter((i) => i.qty > 0 && shortProducts.has(i.productId)).map((i) => i.name)] as const)
     .filter(([, names]) => names.length > 0));
 
+  // فتح طلب واحد بمعرّفه: نعرض اسم الزبون بدل المعرّف، والإلغاء يعود إلى تبويب حالته.
+  const linkedOrder = orders.data.length === 1 && orders.data[0].id === searchText ? orders.data[0] : null;
+
   const t = await getTranslations("Admin");
 
   const scopeLabel =
@@ -167,10 +170,11 @@ const AdminOrdersPage = async (props: {
           {searchText && (
             <div className="flex items-center gap-1.5 bg-primary/10 text-primary border border-primary/20 px-2.5 py-1 rounded-full text-xs font-medium">
               <span className="truncate max-w-[120px]">
-                &quot;{searchText}&quot;
+                {linkedOrder ? `طلب ${linkedOrder.fullName}` : <>&quot;{searchText}&quot;</>}
               </span>
               <Link
-                href={`/admin/orders?status=${status}`}
+                href={`/admin/orders?status=${linkedOrder?.status ?? status}`}
+                aria-label="إلغاء البحث"
                 className="shrink-0 hover:text-destructive transition-colors"
               >
                 <X className="w-3 h-3" />
